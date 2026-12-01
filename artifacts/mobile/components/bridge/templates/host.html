@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Human Bridge - Host</title>
+<style>
+  html,body{margin:0;padding:0;background:#080810;color:#eeeef8;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  #log{padding:8px;font:10px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#7fe0bd;white-space:pre-wrap;word-break:break-word}
+</style>
+</head>
+<body>
+<div id="log">human-bridge-host: booting</div>
+<script>
+/*__HB_ENGINE__*/
+
+(function () {
+  var out = document.getElementById("log");
+  var MAX = 120;
+  var lines = 0;
+
+  function say(message) {
+    if (lines > MAX) {
+      out.textContent = out.textContent.split("\n").slice(-MAX / 2).join("\n");
+      lines = MAX / 2;
+    }
+    out.textContent += "\n" + message;
+    lines += 1;
+  }
+
+  function post(payload) {
+    try {
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ bridge: "human-bridge", v: 1, event: payload }));
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  var config = { mode: "direct", label: "Android", stunUrl: HB_STUN_URL_DEFAULT };
+  var engine = null;
+
+  function relay(evt) {
+    // Never leak message text into the host log or into any log entry.
+    if (evt.type === "message") {
+      say("msg " + evt.direction + " id=" + evt.id + " bytes=" + evt.bytes + " verified=" + String(evt.verified));
+      post({
+        type: "message",
+        direction: evt.direction,
+        id: evt.id,
+        text: evt.text,
+        sha: evt.sha,
+        verified: evt.verified,
+        bytes: evt.bytes,
+        sentAt: evt.sentAt,
+        ts: evt.ts,
+      });
+      return;
+    }
+    if (evt.type === "log") {
+      say("[" + evt.level + "] " + evt.message);
+      post(evt);
+      return;
+    }
+    if (evt.type === "code") {
+      say("code " + evt.kind + " " + evt.bytes + "sdpchars/" + evt.code.length + "chars");
+      post(evt);
+      return;
+    }
+    post(evt);
+  }
+
+  function makeEngine() {
+    return createHumanBridge({
+      factory: window.RTCPeerConnection,
+      onEvent: relay,
+      label: config.label,
+      mode: config.mode,
+      stunUrl: config.stunUrl,
+      sessionId: "hb-" + Math.random().toString(36).slice(2, 10),
+    });
+  }
+
+  function ensureEngine() {
+    if (!engine) engine = makeEngine();
+    return engine;
+  }
+
+  function reply(requestId, ok, value) {
+    post({ type: "reply", requestId: requestId || null, ok: ok, result: ok ? value : null, error: ok ? null : String(value) });
+  }
+
+  window.__hbCommand = function (json) {
+    var cmd = null;
+    try {
+      cmd = typeof json === "string" ? JSON.parse(json) : json;
+    } catch (e) {
+      reply(null, false, "Invalid command payload: " + (e && e.message ? e.message : String(e)));
+      return false;
+    }
+    if (!cmd || typeof cmd !== "object") {
+      reply(null, false, "Empty command");
+      return false;
+    }
+    var requestId = cmd.requestId || null;
+    try {
+      switch (cmd.c) {
+        case "config":
+          if (engine) { reply(requestId, false, "Session already started; close it before changing mode."); return false; }
+          if (cmd.mode === "stun" || cmd.mode === "direct") config.mode = cmd.mode;
+          if (typeof cmd.label === "string" && cmd.label.length) config.label = cmd.label.slice(0, 40);
+          if (typeof cmd.stunUrl === "string" && cmd.stunUrl.length) config.stunUrl = cmd.stunUrl;
+          reply(requestId, true, { mode: config.mode, label: config.label, stunUrl: config.stunUrl });
+          return true;
+
+        case "create-offer":
+          if (engine) { reply(requestId, false, "A session already exists. Close it first."); return false; }
+          ensureEngine();
+          engine.startOffer(config.mode).then(function (res) {
+            reply(requestId, true, { code: res.code, mode: res.mode, fingerprint: res.fingerprint });
+          }).catch(function (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          });
+          return true;
+
+        case "accept-offer":
+          if (engine) { reply(requestId, false, "A session already exists. Close it first."); return false; }
+          ensureEngine();
+          engine.acceptOffer(cmd.code).then(function (res) {
+            reply(requestId, true, { code: res.code, mode: res.mode, fingerprint: res.fingerprint, remoteLabel: res.remoteLabel, remoteFingerprint: res.remoteFingerprint });
+          }).catch(function (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          });
+          return true;
+
+        case "accept-answer":
+          if (!engine) { reply(requestId, false, "Create an offer first."); return false; }
+          engine.acceptAnswer(cmd.code).then(function (res) {
+            reply(requestId, true, res);
+          }).catch(function (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          });
+          return true;
+
+        case "send":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          try {
+            var sent = engine.sendText(cmd.text);
+            reply(requestId, true, sent);
+          } catch (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          }
+          return true;
+
+        case "close":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          engine.close(typeof cmd.reason === "string" ? cmd.reason : "Closed from the app");
+          reply(requestId, true, { closed: true });
+          return true;
+
+        case "reset":
+          if (engine) { try { engine.close("Reset for a new session"); } catch (e) {} }
+          engine = null;
+          reply(requestId, true, { reset: true });
+          return true;
+
+        case "stats":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          engine.refreshStats().then(function (stats) { reply(requestId, true, stats); });
+          return true;
+
+        case "snapshot":
+          reply(requestId, true, engine ? engine.snapshot() : { state: "idle", config: config });
+          return true;
+
+        default:
+          reply(requestId, false, "Unknown command '" + String(cmd.c) + "'");
+          return false;
+      }
+    } catch (error) {
+      reply(requestId, false, error && error.message ? error.message : String(error));
+      return false;
+    }
+  };
+
+  say("engine ready, RTCPeerConnection=" + String(typeof window.RTCPeerConnection === "function"));
+  post({
+    type: "ready",
+    hasRTCPeerConnection: typeof window.RTCPeerConnection === "function",
+    hasRTCDataChannel: typeof window.RTCDataChannel === "function",
+    ua: navigator.userAgent,
+    secureContext: (function () { try { return !!window.isSecureContext; } catch (e) { return null; } })(),
+    mode: config.mode,
+    engineVersion: HB_CODE_VERSION,
+  });
+})();
+</script>
+</body>
+</html>

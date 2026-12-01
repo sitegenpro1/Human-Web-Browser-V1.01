@@ -1,0 +1,95 @@
+{
+  "generatedAt": "2026-11-28T10:29:45.428Z",
+  "kind": "desktop-real-chromium",
+  "note": "Real WebRTC in a desktop Chromium build. NOT evidence for the Android WebView.",
+  "browserPath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "headless": true,
+  "probeOrigin": "http://127.0.0.1:62693/probe",
+  "probeHtmlSha256": "c2ca6254628b5bb1bef5996966fd67d43a04ed2c868f90614446e688ea6ff6cd",
+  "verdict": "PASS",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "hasRTCPeerConnection": true,
+  "hasRTCDataChannel": true,
+  "secureContext": true,
+  "stepCount": 15,
+  "failedSteps": [],
+  "steps": [
+    {
+      "status": "PASS",
+      "title": "RTCPeerConnection available",
+      "detail": "Constructor found: RTCPeerConnection"
+    },
+    {
+      "status": "PASS",
+      "title": "Create two local RTCPeerConnection instances",
+      "detail": "Both peers created with iceServers: [] (no STUN, no TURN)"
+    },
+    {
+      "status": "PASS",
+      "title": "Required WebRTC methods",
+      "detail": "All 7 required methods present on the peer instances"
+    },
+    {
+      "status": "PASS",
+      "title": "Create RTCDataChannel",
+      "detail": "label=human-bridge-probe, ordered=true, readyState=connecting"
+    },
+    {
+      "status": "PASS",
+      "title": "Exchange SDP offer and answer",
+      "detail": "Offer 458 chars, answer 457 chars"
+    },
+    {
+      "status": "PASS",
+      "title": "Direct peer connection established",
+      "detail": "peerA connectionState=connected, iceConnectionState=connected"
+    },
+    {
+      "status": "PASS",
+      "title": "DataChannel open on both peers",
+      "detail": "readyState A=open B=open"
+    },
+    {
+      "status": "PASS",
+      "title": "Send test message",
+      "detail": "peer A sent exact payload \"HUMAN_BRIDGE_TEST\""
+    },
+    {
+      "status": "PASS",
+      "title": "Receive test message",
+      "detail": "peer B received exact payload \"HUMAN_BRIDGE_TEST\""
+    },
+    {
+      "status": "PASS",
+      "title": "Bidirectional round trip",
+      "detail": "peer B sent \"HUMAN_BRIDGE_TEST\" back and peer A received it"
+    },
+    {
+      "status": "INFO",
+      "title": "Binary DataChannel frame (informational)",
+      "detail": "256-byte Uint8Array delivered intact as binary frame"
+    },
+    {
+      "status": "PASS",
+      "title": "DTLS-encrypted transport",
+      "detail": "Transfer path is DTLS: A=sha-256:2b:21:06:6d:84:b7:13:26... | B=sha-256:55:90:4f:33:24:2c:b2:28... | transport dtlsState=connected | cipher=TLS_AES_128_GCM_SHA256"
+    },
+    {
+      "status": "INFO",
+      "title": "Transport path (informational)",
+      "detail": "selected candidate-pair state=succeeded, local=n/a, remote=n/a"
+    },
+    {
+      "status": "INFO",
+      "title": "Received payload (informational)",
+      "detail": "last text on peer B: \"HUMAN_BRIDGE_TEST\""
+    },
+    {
+      "status": "PASS",
+      "title": "Probe teardown",
+      "detail": "Peer connections and DataChannels closed"
+    }
+  ],
+  "consoleTail": "offer created (458 chars)\nanswer created (457 chars)\npeerB: ICE gathering finished\npeerA: ICE gathering finished\npeer B received datachannel: label=human-bridge-probe id=1\npeer B received text payload\npeer A received text payload\npeer B received binary payload\nverdict: PASS | failed: []",
+  "durationMs": 2197
+}

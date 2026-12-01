@@ -8,9 +8,6 @@ artifacts/mockup-sandbox/
 scripts/
 
 # Root config & tooling files
-package.json
-pnpm-lock.yaml
-pnpm-workspace.yaml
 tsconfig.base.json
 tsconfig.json
 replit.md

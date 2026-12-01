@@ -19,6 +19,7 @@ import { useColors } from "@/hooks/useColors";
 const MENU: Array<{ label: string; desc: string; icon: any; href: string }> = [
   { label: "Safety & Privacy", desc: "App lock, popup blocker, permissions", icon: "shield", href: "/safety" },
   { label: "Settings", desc: "Engine, strict mode, theme", icon: "settings", href: "/settings" },
+  { label: "Human Bridge", desc: "Pair with your PC securely", icon: "smartphone", href: "/human-bridge" },
   { label: "Export / Import Data", desc: "Backup or restore all your data", icon: "download", href: "/data-export" },
   { label: "Demo", desc: "See the full product story", icon: "play-circle", href: "/demo" },
   { label: "Waitlist & Pricing", desc: "Join for early access", icon: "star", href: "/waitlist" },

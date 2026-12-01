@@ -1,0 +1,193 @@
+{
+  "generatedAt": "2026-11-28T11:59:03.030Z",
+  "kind": "stage1-real-chromium-two-tabs",
+  "note": "Real WebRTC in desktop Chromium driving the shipped HumanBridge.html. NOT evidence for the Android WebView.",
+  "browserPath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "headless": true,
+  "origin": "http://127.0.0.1:64788/bridge",
+  "companionHtml": "HumanBridge.html",
+  "companionSha256": "3933732999910625a5d9c01dabc7936c7d77c8f1f544cea8c75e2c0cb4724269",
+  "companionBytes": 60757,
+  "verdict": "PASS",
+  "failedSteps": [],
+  "steps": [
+    {
+      "status": "PASS",
+      "name": "both tabs booted into IDLE",
+      "detail": "http://127.0.0.1:64788/bridge"
+    },
+    {
+      "status": "PASS",
+      "name": "WebRTC is present in the page",
+      "detail": "RTCPeerConnection=true RTCDataChannel=true secureContext=true"
+    },
+    {
+      "status": "PASS",
+      "name": "peer labels set",
+      "detail": "A=PC-Desktop B=Phone-Role"
+    },
+    {
+      "status": "PASS",
+      "name": "direct mode selected on both",
+      "detail": "A=direct B=direct"
+    },
+    {
+      "status": "PASS",
+      "name": "PC creates offer",
+      "detail": "btnOffer"
+    },
+    {
+      "status": "PASS",
+      "name": "offer exported after ICE gathering",
+      "detail": "918 chars, prefix HB1.O."
+    },
+    {
+      "status": "PASS",
+      "name": "offer code survives a whitespace-mangled paste",
+      "detail": "922 chars incl. newlines"
+    },
+    {
+      "status": "PASS",
+      "name": "second tab accepts offer",
+      "detail": "btnAcceptOffer"
+    },
+    {
+      "status": "PASS",
+      "name": "answer exported after ICE gathering",
+      "detail": "918 chars"
+    },
+    {
+      "status": "PASS",
+      "name": "PC accepts answer",
+      "detail": "btnAcceptAnswer"
+    },
+    {
+      "status": "PASS",
+      "name": "both devices report CONNECTED",
+      "detail": "DataChannel open on both"
+    },
+    {
+      "status": "PASS",
+      "name": "peer labels exchanged over the DataChannel",
+      "detail": "A sees 'Phone-Role', B sees 'PC-Desktop'"
+    },
+    {
+      "status": "PASS",
+      "name": "DTLS fingerprints are distinct and mirrored",
+      "detail": "A local=sha-256 83:0c:b9:10:c6:8a:2a:d... B local=sha-256 e1:ef:25:66:cd:cf:88:f..."
+    },
+    {
+      "status": "PASS",
+      "name": "DTLS state and candidate pair reported",
+      "detail": "A dtls=connected / TLS_AES_128_GCM_SHA256 | pair=succeeded local=host remote=host"
+    },
+    {
+      "status": "PASS",
+      "name": "PC sends text",
+      "detail": "47 chars typed"
+    },
+    {
+      "status": "PASS",
+      "name": "text arrives byte-identical on the other device",
+      "detail": "payload matched, 58 bytes"
+    },
+    {
+      "status": "PASS",
+      "name": "received text passed its SHA-256 check",
+      "detail": "PC-Desktop · 16:59:02 · sha 48efc03b99ad"
+    },
+    {
+      "status": "PASS",
+      "name": "second tab sends text",
+      "detail": "29 chars typed"
+    },
+    {
+      "status": "PASS",
+      "name": "reply arrives byte-identical on the PC",
+      "detail": "\"Reply from the phone tab ✓ 42\""
+    },
+    {
+      "status": "PASS",
+      "name": "sent/received counters agree on both sides",
+      "detail": "A 1 / 1  (expected 1 sent / 1 received)"
+    },
+    {
+      "status": "PASS",
+      "name": "activity log holds metadata only, never message text",
+      "detail": "39 entries, no payload found"
+    },
+    {
+      "status": "PASS",
+      "name": "activity log records send/receive with mode",
+      "detail": "sent + received + connected entries present"
+    },
+    {
+      "status": "PASS",
+      "name": "PC closes the session",
+      "detail": "btnClose"
+    },
+    {
+      "status": "PASS",
+      "name": "both devices leave CONNECTED and report DISCONNECTED",
+      "detail": "A=DISCONNECTED B=DISCONNECTED"
+    },
+    {
+      "status": "PASS",
+      "name": "disconnect is logged as a metadata event",
+      "detail": "close entry found in the second tab log"
+    },
+    {
+      "status": "PASS",
+      "name": "no message text survived in diagnostics",
+      "detail": "diagnostics snapshot inspected"
+    },
+    {
+      "status": "PASS",
+      "name": "PC can start a second session after closing",
+      "detail": "btnOffer again"
+    },
+    {
+      "status": "PASS",
+      "name": "second offer is a distinct code, not a replayed one",
+      "detail": "918 chars, differs from the first offer"
+    },
+    {
+      "status": "PASS",
+      "name": "new session starts with zeroed counters",
+      "detail": "counts after restart: 0 / 0"
+    }
+  ],
+  "pcDetails": {
+    "role": "offerer",
+    "peer": "Phone-Role",
+    "localFp": "sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b",
+    "remoteFp": "sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f",
+    "fpMatch": "different (expected: each peer has its own key)",
+    "dtls": "connected / TLS_AES_128_GCM_SHA256",
+    "pair": "succeeded local=host remote=host",
+    "ice": "ICE=connected conn=connected",
+    "counts": "0 / 0",
+    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-11-28T11:59:01.537Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: offerer\nlabel: PC-Desktop\nremote label: Phone-Role\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b\nremote fingerprint: sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f\nsent / received: 0 / 0\nsession id: hb-sr54ksy5\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 918 chars",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "hasRTCPeerConnection": true,
+    "hasRTCDataChannel": true,
+    "secureContext": true
+  },
+  "phoneDetails": {
+    "role": "answerer",
+    "peer": "PC-Desktop",
+    "localFp": "sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f",
+    "remoteFp": "sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b",
+    "fpMatch": "different (expected: each peer has its own key)",
+    "dtls": "connected / TLS_AES_128_GCM_SHA256",
+    "pair": "succeeded local=host remote=host",
+    "ice": "ICE=connected conn=connected",
+    "counts": "0 / 0",
+    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-11-28T11:59:01.537Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: answerer\nlabel: Phone-Role\nremote label: PC-Desktop\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f\nremote fingerprint: sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b\nsent / received: 0 / 0\nsession id: hb-sr54ksy5\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 918 chars",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "hasRTCPeerConnection": true,
+    "hasRTCDataChannel": true,
+    "secureContext": true
+  },
+  "durationMs": 4527
+}

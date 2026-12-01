@@ -62,7 +62,17 @@
       {
         "locationWhenInUsePermission": "Human Web Browser uses your location to show local weather on the home screen."
       }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan Human Bridge pairing QR codes.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      "./plugins/withStripUnusedPermissions",
+      "./plugins/withSingleAbi"
     ],
     "experiments": {
       "typedRoutes": true,

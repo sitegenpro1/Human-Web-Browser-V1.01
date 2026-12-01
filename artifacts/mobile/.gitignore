@@ -10,8 +10,8 @@ web-build/
 expo-env.d.ts
 
 # Native
-ios/
-android/
+/ios/
+/android/
 *.orig.*
 *.jks
 *.p8
@@ -39,3 +39,21 @@ yarn-error.*
 .vercel
 
 .env
+
+# --- Build artifacts / local outputs (must never be committed) ---
+# APKs are large local build outputs; GitHub rejects >100MB and git history
+# would keep them forever. Download them from EAS instead.
+*.apk
+*.apk.gz
+*.aab
+
+# EAS build logs may contain signed, credential-bearing log URLs.
+log-*.txt
+buildlog-*.txt
+
+# Gradle / native build output
+build/
+
+# Local scratch exports
+.export-check/
+.expo-export-test/

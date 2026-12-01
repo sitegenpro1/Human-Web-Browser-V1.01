@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Human Bridge - WebRTC Probe</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #080810; color: #eeeef8; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: 13px;
+    padding: 12px;
+  }
+  .ttl { font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
+  .sub { margin-top: 4px; font-size: 11px; color: #8f8fb0; word-break: break-all; line-height: 1.35; }
+  .verdict {
+    margin: 10px 0 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid #23233a;
+    background: #10101e;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+  }
+  .verdict.run { color: #9b8fff; border-color: #2c2a52; }
+  .verdict.pass { color: #00d4a0; border-color: #14523f; background: #07160f; }
+  .verdict.fail { color: #ff5a5a; border-color: #5a1d1d; background: #180a0a; }
+  .steps { display: flex; flex-direction: column; gap: 6px; }
+  .step {
+    display: grid;
+    grid-template-columns: 46px 1fr;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #1c1c30;
+    background: #0e0e1a;
+  }
+  .badge {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    padding: 3px 0;
+    text-align: center;
+    border-radius: 5px;
+    align-self: start;
+  }
+  .badge.PASS { color: #04120d; background: #00d4a0; }
+  .badge.FAIL { color: #220505; background: #ff5a5a; }
+  .badge.INFO { color: #0d1230; background: #7f9cff; }
+  .step-title { font-weight: 600; font-size: 12px; color: #e8e8f4; }
+  .step-detail { margin-top: 3px; font-size: 11px; color: #8f8fb0; line-height: 1.4; word-break: break-word; }
+  .log {
+    margin: 12px 0 10px;
+    height: 150px;
+    overflow: auto;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid #1c1c30;
+    background: #05050c;
+    color: #7fe0bd;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  button {
+    width: 100%;
+    padding: 11px;
+    border-radius: 9px;
+    border: 1px solid #3b2f7a;
+    background: #191436;
+    color: #cfc6ff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+  <div class="ttl">Human Bridge - WebRTC Probe</div>
+  <div class="sub" id="ua">detecting environment...</div>
+  <div class="verdict run" id="verdict">RUNNING</div>
+  <div class="steps" id="steps"></div>
+  <pre class="log" id="console"></pre>
+  <button id="rerun" type="button">RUN PROBE AGAIN</button>
+
+<script>
+/* ==HB-PROBE-ENGINE-START== */
+function runHumanBridgeProbe(opts) {
+  var cfg = opts || {};
+  var factory = cfg.factory;
+  var timeoutMs = typeof cfg.timeoutMs === "number" ? cfg.timeoutMs : 9000;
+  var emit = typeof cfg.emit === "function" ? cfg.emit : function () {};
+  var now = typeof cfg.now === "function" ? cfg.now : function () { return Date.now(); };
+
+  var steps = [];
+  var diagnostics = {
+    constructorType: null,
+    iceServersConfigured: 0,
+    channelLabel: null,
+    sdpOfferBytes: null,
+    sdpAnswerBytes: null,
+    fingerprints: { peerA: null, peerB: null },
+    dtls: { state: null, cipher: null },
+    candidatePair: { state: null, localType: null, remoteType: null },
+    secureContext: null,
+    errors: [],
+    warnings: []
+  };
+  var receivedText = null;
+  var receivedBinaryBytes = null;
+  var startedAt = now();
+  var pcA = null;
+  var pcB = null;
+  var channelA = null;
+  var channelB = null;
+  var inboxA = [];
+  var inboxB = [];
+  var timers = [];
+
+  function at() { return now() - startedAt; }
+  function log(message) { emit({ type: "log", message: String(message), at: at() }); }
+  function warn(message) { diagnostics.warnings.push(String(message)); log("WARN: " + message); }
+  function record(id, title, status, detail) {
+    var step = { id: id, title: title, status: status, detail: detail == null ? "" : String(detail), at: at() };
+    steps.push(step);
+    emit({ type: "step", step: step });
+    return step;
+  }
+  function pass(id, title, detail) { return record(id, title, "PASS", detail); }
+  function fail(id, title, detail) { return record(id, title, "FAIL", detail); }
+  function info(id, title, detail) { return record(id, title, "INFO", detail); }
+
+  function describeError(error) {
+    if (!error) return "unknown error";
+    if (typeof error === "string") return error;
+    if (error.message) return String(error.message);
+    try { return JSON.stringify(error); } catch (e) { return String(error); }
+  }
+
+  function waitUntil(test, ms, label) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var poll = null;
+      var hard = null;
+      function finish(ok, message) {
+        if (settled) return;
+        settled = true;
+        if (poll) clearInterval(poll);
+        if (hard) clearTimeout(hard);
+        if (ok) { resolve(true); } else { reject(new Error(message)); }
+      }
+      poll = setInterval(function () {
+        var ok = false;
+        try { ok = !!test(); } catch (e) { ok = false; }
+        if (ok) finish(true);
+      }, 20);
+      hard = setTimeout(function () {
+        finish(false, "timeout after " + ms + "ms: " + label);
+      }, ms);
+      timers.push(poll);
+      timers.push(hard);
+      var nowOk = false;
+      try { nowOk = !!test(); } catch (e) { nowOk = false; }
+      if (nowOk) finish(true);
+    });
+  }
+
+  function flushCandidates(pc, queue, label) {
+    if (!pc || !pc.remoteDescription) return;
+    while (queue.length) {
+      var candidate = queue.shift();
+      try {
+        var result = pc.addIceCandidate(candidate);
+        if (result && typeof result.catch === "function") {
+          result.catch(function (e) { warn(label + " addIceCandidate rejected: " + describeError(e)); });
+        }
+      } catch (e) {
+        warn(label + " addIceCandidate threw: " + describeError(e));
+      }
+    }
+  }
+
+  function trickle(source, target, queue, tag) {
+    source.onicecandidate = function (event) {
+      var candidate = event && event.candidate;
+      if (!candidate) {
+        log(tag + ": ICE gathering finished");
+        return;
+      }
+      queue.push(candidate);
+      flushCandidates(target, queue, tag);
+    };
+  }
+
+  function extractFingerprint(sdp) {
+    var match = /a=fingerprint:([A-Za-z0-9\-]+)\s+([0-9A-Fa-f:]+)/.exec(sdp || "");
+    if (!match) return null;
+    return { algorithm: match[1].toLowerCase(), value: match[2].toLowerCase() };
+  }
+
+  function shortFingerprint(fp) {
+    if (!fp || !fp.value) return "none";
+    return fp.algorithm + ":" + fp.value.slice(0, 23) + "...";
+  }
+
+  function cleanup() {
+    for (var i = 0; i < timers.length; i++) {
+      try { clearTimeout(timers[i]); } catch (e) {}
+      try { clearInterval(timers[i]); } catch (e) {}
+    }
+    timers = [];
+    var channels = [channelA, channelB];
+    for (var c = 0; c < channels.length; c++) {
+      try { if (channels[c]) channels[c].close(); } catch (e) {}
+    }
+    var peers = [pcA, pcB];
+    for (var p = 0; p < peers.length; p++) {
+      try { if (peers[p]) peers[p].close(); } catch (e) {}
+    }
+  }
+
+  function summary() {
+    var gating = [];
+    for (var i = 0; i < steps.length; i++) {
+      if (steps[i].status !== "INFO") gating.push(steps[i]);
+    }
+    var failures = [];
+    for (var j = 0; j < gating.length; j++) {
+      if (gating[j].status === "FAIL") failures.push(gating[j].id);
+    }
+    var received = false;
+    for (var k = 0; k < steps.length; k++) {
+      if (steps[k].id === "recv-text" && steps[k].status === "PASS") received = true;
+    }
+    var ok = failures.length === 0 && received;
+    return {
+      ok: ok,
+      verdict: ok ? "PASS" : "FAIL",
+      failedSteps: failures,
+      steps: steps,
+      receivedText: receivedText,
+      receivedBinaryBytes: receivedBinaryBytes,
+      diagnostics: diagnostics,
+      durationMs: at(),
+      completed: true
+    };
+  }
+
+  function deliver(peer, data) {
+    var box = peer === "A" ? inboxA : inboxB;
+    box.push(data);
+    var kind = typeof data === "string" ? "text" : "binary";
+    emit({
+      type: "data",
+      from: "peerB-to-peerA",
+      kind: kind,
+      text: kind === "text" ? data : null,
+      bytes: kind === "binary" && data && data.byteLength ? data.byteLength : null
+    });
+    log("peer " + peer + " received " + kind + " payload");
+  }
+
+  function bindChannels() {
+    if (channelA) {
+      channelA.binaryType = "arraybuffer";
+      channelA.onmessage = function (event) { deliver("A", event ? event.data : null); };
+      channelA.onerror = function (event) { warn("peer A channel error: " + describeError(event)); };
+    }
+    if (channelB) {
+      channelB.binaryType = "arraybuffer";
+      channelB.onmessage = function (event) { deliver("B", event ? event.data : null); };
+      channelB.onerror = function (event) { warn("peer B channel error: " + describeError(event)); };
+    }
+  }
+
+  function adoptChannelB(event) {
+    channelB = event && event.channel ? event.channel : null;
+    if (channelB) {
+      log("peer B received datachannel: label=" + channelB.label + " id=" + channelB.id);
+      bindChannels();
+    }
+  }
+
+  function construct(config) {
+    try {
+      return new factory(config);
+    } catch (e) {
+      return factory(config);
+    }
+  }
+
+  return (async function run() {
+    try {
+      if (typeof factory !== "function") {
+        fail("api-rtc", "RTCPeerConnection available", "window.RTCPeerConnection is not a function in this WebView");
+        diagnostics.errors.push("RTCPeerConnection is undefined");
+        return summary();
+      }
+      diagnostics.constructorType = String(factory.name || "RTCPeerConnection");
+      pass("api-rtc", "RTCPeerConnection available", "Constructor found: " + diagnostics.constructorType);
+
+      var config = { iceServers: [] };
+      try {
+        pcA = construct(config);
+        pcB = construct(config);
+        diagnostics.iceServersConfigured = 0;
+        pass("pc-create", "Create two local RTCPeerConnection instances", "Both peers created with iceServers: [] (no STUN, no TURN)");
+      } catch (e) {
+        fail("pc-create", "Create two local RTCPeerConnection instances", "Constructor threw: " + describeError(e));
+        diagnostics.errors.push("pc construction failed: " + describeError(e));
+        return summary();
+      }
+
+      var required = [
+        ["createOffer", pcA],
+        ["createAnswer", pcB],
+        ["setLocalDescription", pcA],
+        ["setRemoteDescription", pcA],
+        ["addIceCandidate", pcA],
+        ["createDataChannel", pcA],
+        ["getStats", pcA]
+      ];
+      var missing = [];
+      for (var m = 0; m < required.length; m++) {
+        var methodName = required[m][0];
+        var host = required[m][1];
+        if (!host || typeof host[methodName] !== "function") missing.push(methodName);
+      }
+      if (missing.length > 0) {
+        fail("api-surface", "Required WebRTC methods", "Missing: " + missing.join(", "));
+        diagnostics.errors.push("missing methods: " + missing.join(", "));
+        return summary();
+      }
+      pass("api-surface", "Required WebRTC methods", "All 7 required methods present on the peer instances");
+
+      var label = "human-bridge-probe";
+      diagnostics.channelLabel = label;
+      try {
+        channelA = pcA.createDataChannel(label, { ordered: true });
+        if (!channelA || typeof channelA.send !== "function") {
+          fail("dc-create", "Create RTCDataChannel", "createDataChannel returned an unusable object");
+          return summary();
+        }
+        pass("dc-create", "Create RTCDataChannel", "label=" + label + ", ordered=true, readyState=" + channelA.readyState);
+      } catch (e) {
+        fail("dc-create", "Create RTCDataChannel", "createDataChannel threw: " + describeError(e));
+        diagnostics.errors.push("createDataChannel failed: " + describeError(e));
+        return summary();
+      }
+
+      if (pcB.ondatachannel !== undefined) {
+        pcB.ondatachannel = adoptChannelB;
+      } else if (typeof pcB.addEventListener === "function") {
+        pcB.addEventListener("datachannel", adoptChannelB);
+      } else {
+        warn("peer B exposes neither ondatachannel nor addEventListener");
+      }
+
+      var queueForB = [];
+      var queueForA = [];
+      trickle(pcA, pcB, queueForB, "peerA");
+      trickle(pcB, pcA, queueForA, "peerB");
+
+      var offer = null;
+      var answer = null;
+      try {
+        offer = await pcA.createOffer();
+        await pcA.setLocalDescription(offer);
+        diagnostics.sdpOfferBytes = ((pcA.localDescription || offer).sdp || "").length;
+        log("offer created (" + diagnostics.sdpOfferBytes + " chars)");
+      } catch (e) {
+        fail("negotiate", "Exchange SDP offer and answer", "Offer stage failed: " + describeError(e));
+        diagnostics.errors.push("offer failed: " + describeError(e));
+        return summary();
+      }
+
+      try {
+        await pcB.setRemoteDescription(pcA.localDescription || offer);
+        flushCandidates(pcB, queueForB, "peerB");
+      } catch (e) {
+        fail("negotiate", "Exchange SDP offer and answer", "Peer B rejected the offer: " + describeError(e));
+        diagnostics.errors.push("setRemoteDescription(offer) failed: " + describeError(e));
+        return summary();
+      }
+
+      try {
+        answer = await pcB.createAnswer();
+        await pcB.setLocalDescription(answer);
+        diagnostics.sdpAnswerBytes = ((pcB.localDescription || answer).sdp || "").length;
+        log("answer created (" + diagnostics.sdpAnswerBytes + " chars)");
+      } catch (e) {
+        fail("negotiate", "Exchange SDP offer and answer", "Answer stage failed: " + describeError(e));
+        diagnostics.errors.push("answer failed: " + describeError(e));
+        return summary();
+      }
+
+      try {
+        await pcA.setRemoteDescription(pcB.localDescription || answer);
+        flushCandidates(pcA, queueForA, "peerA");
+      } catch (e) {
+        fail("negotiate", "Exchange SDP offer and answer", "Peer A rejected the answer: " + describeError(e));
+        diagnostics.errors.push("setRemoteDescription(answer) failed: " + describeError(e));
+        return summary();
+      }
+
+      diagnostics.fingerprints.peerA = extractFingerprint((pcA.localDescription || offer).sdp);
+      diagnostics.fingerprints.peerB = extractFingerprint((pcB.localDescription || answer).sdp);
+      pass(
+        "negotiate",
+        "Exchange SDP offer and answer",
+        "Offer " + diagnostics.sdpOfferBytes + " chars, answer " + diagnostics.sdpAnswerBytes + " chars"
+      );
+
+      try {
+        await waitUntil(function () {
+          var state = pcA.connectionState || pcA.iceConnectionState;
+          return state === "connected" || state === "completed";
+        }, timeoutMs, "peer A connection");
+        pass(
+          "ice-connect",
+          "Direct peer connection established",
+          "peerA connectionState=" + (pcA.connectionState || "n/a") + ", iceConnectionState=" + (pcA.iceConnectionState || "n/a")
+        );
+      } catch (e) {
+        fail(
+          "ice-connect",
+          "Direct peer connection established",
+          describeError(e) + " | ICE A=" + (pcA.iceConnectionState || "n/a") + " B=" + (pcB.iceConnectionState || "n/a")
+        );
+        return summary();
+      }
+
+      try {
+        await waitUntil(function () {
+          return channelA && channelB && channelA.readyState === "open" && channelB.readyState === "open";
+        }, timeoutMs, "datachannel open");
+        pass("dc-open", "DataChannel open on both peers", "readyState A=" + channelA.readyState + " B=" + channelB.readyState);
+      } catch (e) {
+        fail(
+          "dc-open",
+          "DataChannel open on both peers",
+          describeError(e) + " | A=" + (channelA ? channelA.readyState : "missing") + " B=" + (channelB ? channelB.readyState : "missing")
+        );
+        return summary();
+      }
+
+      try {
+        channelA.send("HUMAN_BRIDGE_TEST");
+        pass("send-text", "Send test message", 'peer A sent exact payload "HUMAN_BRIDGE_TEST"');
+      } catch (e) {
+        fail("send-text", "Send test message", "send threw: " + describeError(e));
+        return summary();
+      }
+
+      try {
+        await waitUntil(function () { return inboxB.indexOf("HUMAN_BRIDGE_TEST") !== -1; }, timeoutMs, "receive test message");
+        receivedText = "HUMAN_BRIDGE_TEST";
+        pass("recv-text", "Receive test message", 'peer B received exact payload "HUMAN_BRIDGE_TEST"');
+      } catch (e) {
+        fail(
+          "recv-text",
+          "Receive test message",
+          describeError(e) + " | payloads seen on peer B: " + JSON.stringify(inboxB.map(function (d) { return typeof d === "string" ? d : "[binary]"; }))
+        );
+        return summary();
+      }
+
+      try {
+        channelB.send("HUMAN_BRIDGE_TEST");
+        await waitUntil(function () { return inboxA.indexOf("HUMAN_BRIDGE_TEST") !== -1; }, timeoutMs * 0.5, "reverse direction");
+        pass("roundtrip", "Bidirectional round trip", 'peer B sent "HUMAN_BRIDGE_TEST" back and peer A received it');
+      } catch (e) {
+        fail("roundtrip", "Bidirectional round trip", "Reverse direction failed: " + describeError(e));
+        return summary();
+      }
+
+      try {
+        var payload = new Uint8Array(256);
+        for (var b = 0; b < payload.length; b++) payload[b] = (b * 7) % 256;
+        channelA.send(payload);
+        await waitUntil(function () {
+          return inboxB.some(function (d) {
+            return typeof d !== "string" && d && (d.byteLength || d.size || 0) === 256;
+          });
+        }, timeoutMs * 0.5, "binary frame");
+        receivedBinaryBytes = 256;
+        info("binary-info", "Binary DataChannel frame (informational)", "256-byte Uint8Array delivered intact as binary frame");
+      } catch (e) {
+        info("binary-info", "Binary DataChannel frame (informational)", "Not confirmed in this WebView: " + describeError(e));
+      }
+
+      var report = null;
+      try {
+        report = await pcA.getStats();
+      } catch (e) {
+        warn("getStats failed: " + describeError(e));
+      }
+
+      var dtlsState = null;
+      var dtlsCipher = null;
+      var selectedPair = null;
+      if (report && typeof report.forEach === "function") {
+        report.forEach(function (entry) {
+          if (!entry || !entry.type) return;
+          if (entry.dtlsCipher && !dtlsCipher) dtlsCipher = String(entry.dtlsCipher);
+          if (entry.srtpCipher && !dtlsCipher) dtlsCipher = String(entry.srtpCipher);
+          if (entry.type === "transport") {
+            if (entry.dtlsState) dtlsState = String(entry.dtlsState);
+            if (entry.dtlsCipher) dtlsCipher = String(entry.dtlsCipher);
+            if (entry.iceState && !dtlsState) dtlsState = String(entry.iceState);
+          }
+          if (entry.type === "candidate-pair") {
+            var succeeded = entry.state === "succeeded" || entry.nominated === true;
+            if (succeeded && !selectedPair) selectedPair = entry;
+          }
+        });
+      }
+
+      diagnostics.dtls = { state: dtlsState, cipher: dtlsCipher };
+      diagnostics.candidatePair = {
+        state: selectedPair && selectedPair.state ? String(selectedPair.state) : null,
+        localType: selectedPair && selectedPair.localCandidateType ? String(selectedPair.localCandidateType) : null,
+        remoteType: selectedPair && selectedPair.remoteCandidateType ? String(selectedPair.remoteCandidateType) : null
+      };
+
+      var fpA = diagnostics.fingerprints.peerA;
+      var fpB = diagnostics.fingerprints.peerB;
+      var fingerprintEvidence = "A=" + shortFingerprint(fpA) + " | B=" + shortFingerprint(fpB);
+      var channelOpen = !!(channelB && channelB.readyState === "open");
+      if (fpA && fpB && (dtlsState === "connected" || dtlsCipher)) {
+        pass(
+          "dtls",
+          "DTLS-encrypted transport",
+          "Transfer path is DTLS: " + fingerprintEvidence + " | transport dtlsState=" + (dtlsState || "not reported") + " | cipher=" + (dtlsCipher || "not reported")
+        );
+      } else if (fpA && fpB) {
+        info(
+          "dtls",
+          "DTLS-encrypted transport",
+          "SDP carries a=fingerprint for both peers (" + fingerprintEvidence +
+          ") and the channel is " + (channelOpen ? "open" : "closed") +
+          ", but this WebView did not report transport cipher stats"
+        );
+      } else {
+        fail("dtls", "DTLS-encrypted transport", "No a=fingerprint line found in the negotiated SDP");
+      }
+
+      var pairDetail = selectedPair
+        ? "selected candidate-pair state=" + (diagnostics.candidatePair.state || "n/a") +
+          ", local=" + (diagnostics.candidatePair.localType || "n/a") +
+          ", remote=" + (diagnostics.candidatePair.remoteType || "n/a")
+        : "candidate-pair stats not reported by this WebView";
+      info("path-info", "Transport path (informational)", pairDetail);
+
+      if (diagnostics.candidatePair.localType === "relay") {
+        warn("traffic went through a TURN relay; Stage 0 expected a direct host path");
+      }
+
+      info("received-info", "Received payload (informational)", 'last text on peer B: "' + String(receivedText) + '"');
+      pass("teardown", "Probe teardown", "Peer connections and DataChannels closed");
+
+      return summary();
+    } catch (e) {
+      diagnostics.errors.push("unexpected probe error: " + describeError(e));
+      fail("unexpected", "Probe execution", "Unhandled error: " + describeError(e));
+      return summary();
+    } finally {
+      cleanup();
+    }
+  })();
+}
+/* ==HB-PROBE-ENGINE-END== */
+
+(function boot() {
+  var verdictEl = document.getElementById("verdict");
+  var stepsEl = document.getElementById("steps");
+  var consoleEl = document.getElementById("console");
+  var uaEl = document.getElementById("ua");
+  var rerunEl = document.getElementById("rerun");
+  var lineCount = 0;
+
+  var host = {
+    available: false,
+    post: function (payload) {
+      try {
+        if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+          host.available = true;
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            bridge: "human-bridge-probe",
+            v: 1,
+            payload: payload
+          }));
+          return true;
+        }
+      } catch (e) {
+        return false;
+      }
+      return false;
+    }
+  };
+
+  function addLog(message) {
+    if (lineCount > 240) {
+      consoleEl.textContent = consoleEl.textContent.split("\n").slice(-160).join("\n");
+      lineCount = 160;
+    }
+    consoleEl.textContent += (consoleEl.textContent ? "\n" : "") + message;
+    lineCount += 1;
+    consoleEl.scrollTop = consoleEl.scrollHeight;
+  }
+
+  function addStep(step) {
+    var row = document.createElement("div");
+    row.className = "step";
+    var badge = document.createElement("div");
+    badge.className = "badge " + step.status;
+    badge.textContent = step.status;
+    var right = document.createElement("div");
+    var title = document.createElement("div");
+    title.className = "step-title";
+    title.textContent = step.title;
+    var detail = document.createElement("div");
+    detail.className = "step-detail";
+    detail.textContent = step.detail;
+    right.appendChild(title);
+    right.appendChild(detail);
+    row.appendChild(badge);
+    row.appendChild(right);
+    stepsEl.appendChild(row);
+  }
+
+  function setVerdict(kind, text) {
+    verdictEl.className = "verdict " + kind;
+    verdictEl.textContent = text;
+  }
+
+  var ua = navigator.userAgent || "unknown user agent";
+  var secure = null;
+  try { secure = !!window.isSecureContext; } catch (e) { secure = null; }
+  uaEl.textContent = ua;
+
+  host.post({
+    type: "ready",
+    ua: ua,
+    secureContext: secure,
+    origin: (function () { try { return String(window.location.href); } catch (e) { return "unknown"; } })(),
+    hasRTCPeerConnection: typeof window.RTCPeerConnection === "function",
+    hasReactNativeBridge: host.available
+  });
+
+  function reset() {
+    stepsEl.textContent = "";
+    consoleEl.textContent = "";
+    lineCount = 0;
+    setVerdict("run", "RUNNING");
+    host.post({ type: "start", ua: ua, secureContext: secure });
+  }
+
+  function runOnce() {
+    runHumanBridgeProbe({
+      factory: window.RTCPeerConnection,
+      timeoutMs: 9000,
+      now: function () { return Date.now(); },
+      emit: function (event) {
+        if (!event) return;
+        if (event.type === "step" && event.step) {
+          addStep(event.step);
+          host.post({ type: "step", step: event.step });
+          return;
+        }
+        if (event.type === "log") {
+          addLog(String(event.message));
+          host.post({ type: "log", message: String(event.message) });
+          return;
+        }
+        if (event.type === "data") {
+          host.post({ type: "data", data: event });
+        }
+      }
+    }).then(function (result) {
+      setVerdict(result.ok ? "pass" : "fail", result.verdict + " - " + result.steps.length + " steps in " + result.durationMs + "ms");
+      addLog("verdict: " + result.verdict + " | failed: " + JSON.stringify(result.failedSteps));
+      host.post({ type: "result", result: result });
+    }).catch(function (error) {
+      var message = error && error.message ? String(error.message) : String(error);
+      setVerdict("fail", "FAIL - probe threw");
+      addLog("fatal: " + message);
+      host.post({ type: "fatal", message: message });
+    });
+  }
+
+  rerunEl.addEventListener("click", function () {
+    reset();
+    runOnce();
+  });
+
+  reset();
+  runOnce();
+})();
+</script>
+</body>
+</html>

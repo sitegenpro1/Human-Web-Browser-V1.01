@@ -67,6 +67,8 @@ function RootLayoutNav() {
       <Stack.Screen name="scanner" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="extensions" options={{ headerShown: false, presentation: "card" }} />
       <Stack.Screen name="clipboard" options={{ headerShown: false, presentation: "modal" }} />
+      <Stack.Screen name="human-bridge" options={{ title: "Human Bridge", headerShown: false }} />
+      <Stack.Screen name="human-bridge-device" options={{ title: "Trusted PC", headerShown: false }} />
     </Stack>
   );
 }

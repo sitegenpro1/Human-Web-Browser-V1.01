@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Human Bridge</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#080810; --card:#10101e; --border:#1c1c30; --input:#181828;
+  --fg:#eeeef8; --muted:#8f8fb0; --primary:#7b5cff; --primary-fg:#fff;
+  --ok:#00d4a0; --bad:#ff5a5a; --warn:#ffb020; --info:#7f9cff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);
+  font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+h1{margin:0;font-size:20px;letter-spacing:-0.2px}
+.tag{font-size:10px;font-weight:800;letter-spacing:.1em;color:#cfc6ff;
+  background:#191436;border:1px solid #3b2f7a;border-radius:6px;padding:2px 7px}
+.sub{color:var(--muted);font-size:12px;margin:6px 0 18px;max-width:760px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.02em;
+  display:flex;align-items:center;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1 1 200px;min-width:0}
+label{display:block;font-size:11px;color:var(--muted);margin-bottom:5px;
+  text-transform:uppercase;letter-spacing:.06em}
+select,input,textarea{
+  width:100%;background:var(--input);color:var(--fg);border:1px solid var(--border);
+  border-radius:9px;padding:9px 10px;font:inherit;font-size:13px;outline:none
+}
+select:focus,input:focus,textarea:focus{border-color:#3b2f7a}
+textarea{resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:10px;line-height:1.4;word-break:break-all}
+button{
+  background:var(--primary);color:var(--primary-fg);border:0;border-radius:9px;
+  padding:10px 14px;font:inherit;font-weight:700;font-size:12px;letter-spacing:.02em;
+  cursor:pointer;transition:opacity .15s
+}
+button:hover{opacity:.88}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.ghost{background:var(--input);color:var(--muted);border:1px solid var(--border)}
+button.danger{background:#2a1010;color:#ff8a8a;border:1px solid #5a1d1d}
+button.small{padding:7px 10px;font-size:11px}
+.status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:11px 13px;border-radius:11px;border:1px solid var(--border);background:#0d0d1a}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+.dot.open{background:var(--ok);box-shadow:0 0 10px #00d4a088}
+.dot.pending{background:var(--warn)}
+.dot.bad{background:var(--bad)}
+.status-text{font-size:12px;font-weight:700;letter-spacing:.05em}
+.status-note{font-size:11px;color:var(--muted);margin-left:auto;text-align:right;flex:1 1 240px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 10px;font-size:12px;
+  font-family:ui-monospace,Menlo,Consolas,monospace}
+.kv .k{color:var(--muted)}
+.kv .v{word-break:break-all}
+.chat{height:300px;overflow:auto;border:1px solid var(--border);border-radius:10px;
+  background:#05050c;padding:10px;display:flex;flex-direction:column;gap:8px}
+.bubble{max-width:78%;padding:8px 11px;border-radius:11px;font-size:13px;
+  white-space:pre-wrap;word-break:break-word}
+.bubble.out{align-self:flex-end;background:#191436;border:1px solid #3b2f7a}
+.bubble.in{align-self:flex-start;background:#0e1a16;border:1px solid #14523f}
+.bubble .meta{display:block;font-size:9px;letter-spacing:.04em;
+  font-family:ui-monospace,Menlo,Consolas,monospace;margin-top:5px;opacity:.62}
+.bubble.bad{border-color:#5a1d1d;background:#180a0a}
+.activity{height:200px;overflow:auto;border:1px solid var(--border);border-radius:10px;
+  background:#05050c;padding:9px 10px;font:10px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.activity div{display:grid;grid-template-columns:60px 62px 1fr;gap:8px;padding:1px 0}
+.lv-info{color:#7fe0bd}.lv-warn{color:var(--warn)}.lv-error{color:var(--bad)}
+.lv-sys{color:var(--muted)}
+.note{font-size:11px;color:var(--muted);line-height:1.5}
+.warnbox{border:1px solid #5a3a0a;background:#1a1204;border-radius:11px;
+  padding:11px 13px;font-size:11.5px;color:#ffcf8a;line-height:1.5;margin-bottom:12px}
+.warnbox strong{color:#ffb020}
+.hidden{display:none}
+.badge{font-size:9px;font-weight:800;letter-spacing:.08em;border-radius:5px;
+  padding:2px 6px;border:1px solid var(--border);color:var(--muted)}
+.badge.ok{color:var(--ok);border-color:#14523f;background:#07160f}
+.badge.bad{color:var(--bad);border-color:#5a1d1d;background:#180a0a}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.step{font-size:10px;font-weight:700;letter-spacing:.06em;padding:3px 8px;
+  border-radius:6px;border:1px solid var(--border);color:var(--muted)}
+.step.on{color:var(--primary-fg);background:var(--primary);border-color:var(--primary)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Human Bridge</h1>
+    <span class="tag">STAGE 1 &middot; TEXT ONLY</span>
+    <span class="badge" id="modeBadge">DIRECT</span>
+  </header>
+  <p class="sub">
+    Peer-to-peer text between this browser and the Human Web Browser on Android.
+    Signalling is manual copy/paste, so nothing is uploaded to any server. Messages
+    travel over an encrypted WebRTC DataChannel and never touch the network in plain text.
+  </p>
+
+  <div class="status" id="statusBar">
+    <span class="dot" id="dot"></span>
+    <span class="status-text" id="statusText">IDLE</span>
+    <span class="status-note" id="statusNote">Pick a mode, then create an offer or paste one.</span>
+  </div>
+
+  <div class="steps" id="steps">
+    <span class="step" data-step="1">1 &middot; MODE</span>
+    <span class="step" data-step="2">2 &middot; OFFER</span>
+    <span class="step" data-step="3">3 &middot; ANSWER</span>
+    <span class="step" data-step="4">4 &middot; CONNECTED</span>
+  </div>
+
+  <div class="card">
+    <h2>1 &middot; This device</h2>
+    <div class="row">
+      <div>
+        <label for="label">Peer label (shown to the other device)</label>
+        <input id="label" value="PC" maxlength="40" autocomplete="off">
+      </div>
+      <div>
+        <label for="mode">Connection mode</label>
+        <select id="mode">
+          <option value="direct">Direct &mdash; same Wi-Fi only, no STUN, no TURN</option>
+          <option value="stun">Internet attempt &mdash; one public STUN server</option>
+        </select>
+      </div>
+    </div>
+    <div class="kv" style="margin-top:12px">
+      <span class="k">WebRTC</span><span class="v" id="envRtc">checking</span>
+      <span class="k">Secure context</span><span class="v" id="envSecure">checking</span>
+      <span class="k">Local DTLS fingerprint</span><span class="v" id="envLocalFp">none yet</span>
+    </div>
+  </div>
+
+  <div class="warnbox hidden" id="stunWarning">
+    <strong>Third-party service disclosure.</strong>
+    STUN mode asks <span id="stunHost">stun.l.google.com</span> for your public IP so the
+    other device can reach you. That server sees your IP address and port, but never your
+    messages. No TURN server is used, so no relay ever carries your traffic.
+  </div>
+
+  <div class="card">
+    <h2>2 &middot; Signalling</h2>
+    <div class="row" style="margin-bottom:12px">
+      <div style="flex:0 0 auto"><button id="btnOffer">Create offer</button></div>
+      <div style="flex:0 0 auto"><button class="ghost" id="btnAcceptOffer">Accept offer</button></div>
+      <div style="flex:0 0 auto"><button class="ghost" id="btnAcceptAnswer">Accept answer</button></div>
+      <div style="flex:0 0 auto"><button class="danger" id="btnClose">Close session</button></div>
+    </div>
+    <label for="outcode">Code to send to the other device</label>
+    <textarea id="outcode" rows="4" readonly placeholder="Nothing exported yet."></textarea>
+    <div class="row" style="margin-top:8px">
+      <div style="flex:0 0 auto"><button class="small" id="btnCopy">Copy code</button></div>
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnSaveFile">Save as .txt</button></div>
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnPaste">Paste from clipboard</button></div>
+    </div>
+
+    <label for="incode" style="margin-top:16px">Code from the other device</label>
+    <textarea id="incode" rows="4" placeholder="Paste the code the other device shows, then click Accept offer or Accept answer."></textarea>
+    <div class="row" style="margin-top:8px">
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnLoadFile">Load .txt</button></div>
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnPasteIn">Paste into this box</button></div>
+      <div style="flex:0 0 auto"><button class="small danger" id="btnClearIn">Clear</button></div>
+    </div>
+    <p class="note" style="margin-top:10px">
+      A code contains only SDP and a short fingerprint. It expires the moment you close the
+      session. Treat it like a temporary door key: whoever has it can attempt the connection.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Connection details</h2>
+    <div class="kv">
+      <span class="k">Role</span><span class="v" id="detRole">idle</span>
+      <span class="k">Peer label</span><span class="v" id="detPeer">&mdash;</span>
+      <span class="k">Local DTLS fingerprint</span><span class="v" id="detLocalFp">&mdash;</span>
+      <span class="k">Remote DTLS fingerprint</span><span class="v" id="detRemoteFp">&mdash;</span>
+      <span class="k">Fingerprints match</span><span class="v" id="detFpMatch">&mdash;</span>
+      <span class="k">DTLS state / cipher</span><span class="v" id="detDtls">&mdash;</span>
+      <span class="k">Candidate pair</span><span class="v" id="detPair">&mdash;</span>
+      <span class="k">ICE / connection</span><span class="v" id="detIce">&mdash;</span>
+      <span class="k">Sent / received</span><span class="v" id="detCounts">0 / 0</span>
+    </div>
+    <p class="note" style="margin-top:10px">
+      Compare the two fingerprints out loud. If they differ from what the other device shows,
+      someone is in the middle &mdash; close the session.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>3 &middot; Messages</h2>
+    <div class="chat" id="chat"></div>
+    <textarea id="draft" rows="3" placeholder="Type a message. Enter sends, Shift+Enter adds a line." style="margin-top:10px"></textarea>
+    <div class="row" style="margin-top:8px">
+      <div style="flex:0 0 auto"><button id="btnSend" disabled>Send</button></div>
+      <div style="flex:0 0 auto"><button class="ghost small" id="btnClearChat">Clear chat display</button></div>
+      <div style="flex:1 1 auto;text-align:right" class="note" id="charCount">0 / 32768 bytes</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Activity log <span class="badge">metadata only</span></h2>
+    <div class="activity" id="activity"></div>
+    <p class="note" style="margin-top:10px">
+      Records when a connection opened or closed, which direction a message went, its size,
+      its checksum, and the mode. Message text is never written here. Nothing is saved to disk
+      and everything disappears when this tab closes.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>Diagnostics</h2>
+    <textarea id="diag" rows="8" readonly></textarea>
+    <div class="row" style="margin-top:8px">
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnCopyDiag">Copy diagnostics</button></div>
+      <div style="flex:0 0 auto"><button class="small ghost" id="btnRefreshStats">Refresh stats</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/*__HB_ENGINE__*/
+
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var engine = null;
+  var role = "idle";
+  var mode = "direct";
+  var label = "PC";
+  var remoteLabel = null;
+  var localFp = null;
+  var remoteFp = null;
+  var sent = 0;
+  var received = 0;
+  var lastStats = null;
+  var lastOutCode = "";
+  var startedAt = null;
+  var MAX_TEXT = HB_MAX_TEXT;
+
+  function stamp() {
+    var d = new Date();
+    return d.toTimeString().slice(0, 8);
+  }
+
+  function activity(level, text) {
+    var row = document.createElement("div");
+    var t = document.createElement("span");
+    t.className = "lv-sys";
+    t.textContent = stamp();
+    var l = document.createElement("span");
+    l.className = "lv-" + level;
+    l.textContent = level.toUpperCase();
+    var m = document.createElement("span");
+    m.className = "lv-" + level;
+    m.textContent = text;
+    row.appendChild(t);
+    row.appendChild(l);
+    row.appendChild(m);
+    var box = $("activity");
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function setStatus(kind, text, note) {
+    var dot = $("dot");
+    dot.className = "dot" + (kind === "open" ? " open" : kind === "bad" ? " bad" : kind === "pending" ? " pending" : "");
+    $("statusText").textContent = text;
+    if (note !== undefined) $("statusNote").textContent = note;
+  }
+
+  function setStep(n) {
+    Array.prototype.forEach.call(document.querySelectorAll(".step"), function (el) {
+      var idx = Number(el.getAttribute("data-step"));
+      el.classList.toggle("on", idx <= n);
+    });
+  }
+
+  function showFingerprints() {
+    $("detLocalFp").textContent = localFp ? localFp.algorithm + " " + localFp.value : "\u2014";
+    $("detRemoteFp").textContent = remoteFp ? remoteFp.algorithm + " " + remoteFp.value : "\u2014";
+    $("envLocalFp").textContent = localFp ? hbShortFingerprint(localFp) : "none yet";
+    if (localFp && remoteFp) {
+      var match = localFp.value !== remoteFp.value;
+      $("detFpMatch").textContent = match
+        ? "different (expected: each peer has its own key)"
+        : "identical (unexpected)";
+    } else {
+      $("detFpMatch").textContent = "\u2014";
+    }
+  }
+
+  function refreshDetails() {
+    var snap = engine ? engine.snapshot() : null;
+    $("detRole").textContent = role;
+    $("detPeer").textContent = remoteLabel || snap && snap.remoteLabel || "\u2014";
+    $("detCounts").textContent = String(sent) + " / " + String(received);
+    $("detIce").textContent = snap
+      ? "ICE=" + String(snap.iceConnectionState || "n/a") + " conn=" + String(snap.connectionState || "n/a")
+      : "\u2014";
+    $("detDtls").textContent = lastStats
+      ? String(lastStats.dtlsState || "not reported") + " / " + String(lastStats.dtlsCipher || "not reported")
+      : "\u2014";
+    $("detPair").textContent = lastStats && lastStats.candidatePair
+      ? lastStats.candidatePair.state + " local=" + String(lastStats.candidatePair.localType) +
+        " remote=" + String(lastStats.candidatePair.remoteType)
+      : "\u2014";
+    showFingerprints();
+    $("diag").value = buildDiagnostics();
+  }
+
+  function buildDiagnostics() {
+    var lines = [];
+    lines.push("HUMAN BRIDGE STAGE 1 DIAGNOSTICS");
+    lines.push("time: " + new Date().toISOString());
+    lines.push("engine version: " + HB_CODE_VERSION);
+    lines.push("mode: " + mode + (mode === "stun" ? " (" + HB_STUN_URL_DEFAULT + ")" : " (no STUN, no TURN)"));
+    lines.push("role: " + role);
+    lines.push("label: " + label);
+    lines.push("remote label: " + String(remoteLabel));
+    lines.push("RTCPeerConnection: " + String(typeof window.RTCPeerConnection === "function"));
+    lines.push("RTCDataChannel: " + String(typeof window.RTCDataChannel === "function"));
+    lines.push("secure context: " + String(!!window.isSecureContext));
+    lines.push("local fingerprint: " + (localFp ? localFp.algorithm + " " + localFp.value : "none"));
+    lines.push("remote fingerprint: " + (remoteFp ? remoteFp.algorithm + " " + remoteFp.value : "none"));
+    lines.push("sent / received: " + String(sent) + " / " + String(received));
+    lines.push("session id: " + String(engine && engine.snapshot().sessionId));
+    if (engine) {
+      var s = engine.snapshot();
+      lines.push("state: " + s.state);
+      lines.push("channel: " + String(s.channelState));
+      lines.push("iceConnectionState: " + String(s.iceConnectionState));
+      lines.push("connectionState: " + String(s.connectionState));
+      if (s.closedReason) lines.push("closed reason: " + s.closedReason);
+    }
+    if (lastStats) {
+      lines.push("dtls state: " + String(lastStats.dtlsState));
+      lines.push("dtls cipher: " + String(lastStats.dtlsCipher));
+      lines.push("candidate pair: " + JSON.stringify(lastStats.candidatePair));
+    }
+    lines.push("user agent: " + navigator.userAgent);
+    if (lastOutCode) lines.push("last exported code length: " + String(lastOutCode.length) + " chars");
+    return lines.join("\n");
+  }
+
+  function bubble(direction, text, stampText, verified, sha) {
+    var el = document.createElement("div");
+    el.className = "bubble " + direction + (verified === false ? " bad" : "");
+    var body = document.createElement("span");
+    body.textContent = text;
+    var meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = (direction === "out" ? "you" : remoteLabel || "peer") + " \u00b7 " + stampText +
+      " \u00b7 sha " + String(sha).slice(0, 12) + (verified === false ? " \u00b7 INTEGRITY FAILED" : "");
+    el.appendChild(body);
+    el.appendChild(meta);
+    var box = $("chat");
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function busy(on) {
+    ["btnOffer", "btnAcceptOffer", "btnAcceptAnswer"].forEach(function (id) {
+      $(id).disabled = on;
+    });
+  }
+
+  function resetter() {
+    return function () {
+      busy(false);
+      $("btnSend").disabled = true;
+    };
+  }
+
+  function onEvent(evt) {
+    switch (evt.type) {
+      case "status":
+        var state = evt.state;
+        if (state === "open") {
+          setStatus("open", "CONNECTED", evt.reason || "DataChannel open");
+          setStep(4);
+          $("btnSend").disabled = false;
+          activity("info", "connected \u00b7 mode=" + mode + (remoteLabel ? " \u00b7 peer=" + remoteLabel : ""));
+        } else if (state === "failed") {
+          setStatus("bad", "FAILED", evt.reason || "connection failed");
+          activity("error", "connection failed \u00b7 mode=" + mode + " \u00b7 " + String(evt.reason || ""));
+          busy(false);
+          $("btnSend").disabled = true;
+        } else if (state === "closed") {
+          setStatus("bad", "DISCONNECTED", evt.reason || "session closed");
+          activity("warn", "disconnected \u00b7 " + String(evt.reason || ""));
+          busy(false);
+          $("btnSend").disabled = true;
+        } else {
+          var map = {
+            gathering: ["pending", "GATHERING ICE", "collecting candidates before export"],
+            offering: ["pending", "OFFER READY", "copy the code to the other device"],
+            answering: ["pending", "ANSWER READY", "copy the code back"],
+            connecting: ["pending", "CONNECTING", "applying the answer, waiting for DTLS"],
+          };
+          var entry = map[state];
+          if (entry) setStatus(entry[0], entry[1], evt.reason || entry[2]);
+        }
+        break;
+
+      case "connectionstate":
+        activity("sys", "connectionState=" + String(evt.connectionState) + " ice=" + String(evt.iceConnectionState));
+        break;
+
+      case "ice-started":
+        break;
+
+      case "code":
+        lastOutCode = evt.code;
+        $("outcode").value = evt.code;
+        activity("info", "exported " + evt.kind + " \u00b7 " + String(evt.candidates.count) + " candidates \u00b7 " +
+          String(evt.candidates.mdns) + " mDNS \u00b7 " + String(evt.candidates.relay) + " relay");
+        if (evt.candidates.relay > 0) activity("warn", "relay candidate present; Stage 1 expects direct only");
+        refreshDetails();
+        break;
+
+      case "peer":
+        remoteLabel = evt.label;
+        activity("info", "peer identified \u00b7 " + evt.label);
+        refreshDetails();
+        break;
+
+      case "remote":
+        remoteLabel = evt.label || remoteLabel;
+        if (evt.fingerprint) remoteFp = evt.fingerprint;
+        activity("info", "remote identity \u00b7 " + String(evt.label) + " \u00b7 " + hbShortFingerprint(evt.fingerprint));
+        refreshDetails();
+        break;
+
+      case "message":
+        if (evt.direction === "out") {
+          sent += 1;
+          bubble("out", evt.text, stamp(), true, evt.sha);
+          activity("info", "text sent \u00b7 id=" + evt.id + " \u00b7 " + String(evt.bytes) + " bytes \u00b7 sha " + String(evt.sha).slice(0, 12));
+        } else {
+          received += 1;
+          bubble("in", evt.text, stamp(), evt.verified, evt.sha);
+          activity(evt.verified ? "info" : "error",
+            "text received \u00b7 id=" + evt.id + " \u00b7 " + String(evt.bytes) + " bytes \u00b7 " +
+            (evt.verified ? "integrity verified" : "INTEGRITY FAILED"));
+        }
+        refreshDetails();
+        break;
+
+      case "integrity":
+        activity("error", "integrity failure on message " + evt.id);
+        break;
+
+      case "closed":
+        activity("warn", "closed \u00b7 " + String(evt.reason) + " \u00b7 byPeer=" + String(evt.byPeer));
+        setStatus("bad", "DISCONNECTED", evt.reason || "session closed");
+        $("btnSend").disabled = true;
+        refreshDetails();
+        break;
+
+      case "stats":
+        lastStats = evt;
+        refreshDetails();
+        break;
+
+      case "failure":
+        activity("error", "failure \u00b7 " + evt.reason);
+        break;
+
+      case "log":
+        activity(evt.level === "warn" ? "warn" : evt.level === "error" ? "error" : "sys", evt.message);
+        break;
+    }
+  }
+
+  function ensureEngine() {
+    if (engine) return engine;
+    engine = createHumanBridge({
+      factory: window.RTCPeerConnection,
+      onEvent: onEvent,
+      label: label,
+      mode: mode,
+      sessionId: "hb-" + Math.random().toString(36).slice(2, 10),
+      connectTimeoutMs: 45000,
+    });
+    return engine;
+  }
+
+  function readConfig() {
+    label = ($("label").value || "PC").trim().slice(0, 40) || "PC";
+    mode = $("mode").value === "stun" ? "stun" : "direct";
+    $("modeBadge").textContent = mode === "stun" ? "STUN" : "DIRECT";
+    $("stunWarning").classList.toggle("hidden", mode !== "stun");
+    $("stunHost").textContent = HB_STUN_URL_DEFAULT.replace("stun:", "");
+  }
+
+  /* ------------------------------ events ------------------------------ */
+
+  $("mode").addEventListener("change", function () {
+    if (engine) {
+      $("mode").value = mode;
+      setStatus("pending", "SESSION ACTIVE", "close the session before changing mode");
+      return;
+    }
+    readConfig();
+    activity("sys", "mode set to " + mode + (mode === "stun" ? " (third-party STUN: " + HB_STUN_URL_DEFAULT + ")" : " (no STUN, no TURN)"));
+  });
+
+  $("label").addEventListener("change", function () {
+    if (engine && engine.state === "open") {
+      activity("warn", "label change ignored during a live session");
+      $("label").value = label;
+      return;
+    }
+    readConfig();
+    activity("sys", "label set to " + label);
+  });
+
+  $("btnOffer").addEventListener("click", function () {
+    readConfig();
+    busy(true);
+    // A new session starts with fresh counters and identity, so the numbers on
+    // screen always describe this session rather than everything since boot.
+    sent = 0;
+    received = 0;
+    remoteLabel = null;
+    remoteFp = null;
+    activity("info", "creating offer \u00b7 mode=" + mode);
+    ensureEngine().startOffer(mode).then(function (res) {
+      role = "offerer";
+      setStep(2);
+      localFp = res.fingerprint;
+      setStatus("pending", "OFFER READY", "copy this code to the other device, then paste its answer");
+      activity("info", "offer created \u00b7 " + String(res.code.length) + " chars \u00b7 mode=" + res.mode);
+      refreshDetails();
+    }).catch(function (error) {
+      activity("error", "offer failed \u00b7 " + (error && error.message ? error.message : String(error)));
+      setStatus("bad", "FAILED", String(error && error.message ? error.message : error));
+    }).then(resetter());
+  });
+
+  $("btnAcceptOffer").addEventListener("click", function () {
+    var code = $("incode").value.trim();
+    if (!code) {
+      setStatus("bad", "NO CODE", "paste the offer code first");
+      return;
+    }
+    readConfig();
+    busy(true);
+    activity("info", "accepting offer");
+    ensureEngine().acceptOffer(code).then(function (res) {
+      role = "answerer";
+      setStep(3);
+      localFp = res.fingerprint;
+      remoteFp = res.remoteFingerprint || null;
+      remoteLabel = res.remoteLabel || null;
+      setStatus("pending", "ANSWER READY", "copy this answer back to the other device");
+      activity("info", "answer created \u00b7 mode=" + res.mode + " \u00b7 peer=" + String(res.remoteLabel));
+      refreshDetails();
+    }).catch(function (error) {
+      activity("error", "accept offer failed \u00b7 " + (error && error.message ? error.message : String(error)));
+      setStatus("bad", "FAILED", String(error && error.message ? error.message : error));
+    }).then(resetter());
+  });
+
+  $("btnAcceptAnswer").addEventListener("click", function () {
+    var code = $("incode").value.trim();
+    if (!code) {
+      setStatus("bad", "NO CODE", "paste the answer code first");
+      return;
+    }
+    busy(true);
+    activity("info", "accepting answer");
+    ensureEngine().acceptAnswer(code).then(function (res) {
+      remoteFp = res.remoteFingerprint || null;
+      remoteLabel = res.remoteLabel || null;
+      setStatus("pending", "CONNECTING", "waiting for DTLS to finish");
+      activity("info", "answer applied \u00b7 peer=" + String(res.remoteLabel));
+      refreshDetails();
+    }).catch(function (error) {
+      activity("error", "accept answer failed \u00b7 " + (error && error.message ? error.message : String(error)));
+      setStatus("bad", "FAILED", String(error && error.message ? error.message : error));
+    }).then(resetter());
+  });
+
+  $("btnClose").addEventListener("click", function () {
+    if (!engine) {
+      activity("warn", "no active session to close");
+      return;
+    }
+    engine.close("Closed from the PC");
+    setStatus("bad", "DISCONNECTED", "session closed by this device");
+    setStep(0);
+    busy(false);
+    $("btnSend").disabled = true;
+    engine = null;
+    role = "idle";
+    $("detRole").textContent = "idle";
+  });
+
+  function sendCurrent() {
+    var text = $("draft").value;
+    if (!text.length) return;
+    try {
+      ensureEngine().sendText(text);
+      $("draft").value = "";
+      updateCharCount();
+    } catch (error) {
+      setStatus("bad", "NOT CONNECTED", String(error && error.message ? error.message : error));
+    }
+  }
+
+  $("btnSend").addEventListener("click", sendCurrent);
+  $("draft").addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendCurrent();
+    }
+  });
+
+  function updateCharCount() {
+    var bytes = hbUtf8Bytes($("draft").value).length;
+    $("charCount").textContent = String(bytes) + " / " + String(MAX_TEXT) + " bytes";
+    if (bytes > MAX_TEXT) $("charCount").style.color = "var(--bad)";
+    else $("charCount").style.color = "";
+  }
+  $("draft").addEventListener("input", updateCharCount);
+
+  $("btnClearChat").addEventListener("click", function () {
+    $("chat").textContent = "";
+    activity("sys", "chat display cleared locally");
+  });
+
+  $("btnCopy").addEventListener("click", function () {
+    var text = $("outcode").value;
+    if (!text) return;
+    copyText(text, "Code");
+  });
+
+  $("btnCopyDiag").addEventListener("click", function () {
+    copyText($("diag").value, "Diagnostics");
+  });
+
+  $("btnPaste").addEventListener("click", function () {
+    pasteInto($("incode"), "clipboard");
+  });
+
+  $("btnPasteIn").addEventListener("click", function () {
+    pasteInto($("incode"), "clipboard");
+  });
+
+  function copyText(text, what) {
+    var done = function () { activity("info", what + " copied to clipboard"); };
+    var fail = function () { activity("warn", "clipboard write blocked; select the text and copy manually"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(fail);
+    } else {
+      var area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      try { document.execCommand("copy"); done(); } catch (e) { fail(); }
+      document.body.removeChild(area);
+    }
+  }
+
+  function pasteInto(target, sourceLabel) {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      activity("warn", "this browser does not allow reading the clipboard; paste with Ctrl+V");
+      target.focus();
+      return;
+    }
+    navigator.clipboard.readText().then(function (text) {
+      target.value = String(text || "");
+      activity("info", "pasted from " + sourceLabel + " (" + String(target.value.length) + " chars)");
+    }).catch(function () {
+      activity("warn", "clipboard read was denied; paste with Ctrl+V into the box");
+      target.focus();
+    });
+  }
+
+  function download(text, filename) {
+    var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  }
+
+  $("btnSaveFile").addEventListener("click", function () {
+    if (!$("outcode").value) return;
+    download($("outcode").value, "human-bridge-code.txt");
+    activity("info", "code saved to human-bridge-code.txt");
+  });
+
+  $("btnLoadFile").addEventListener("click", function () {
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".txt,text/plain";
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        $("incode").value = String(reader.result || "");
+        activity("info", "loaded code from " + file.name + " (" + String($("incode").value.length) + " chars)");
+      };
+      reader.readAsText(file);
+    });
+    input.click();
+  });
+
+  $("btnClearIn").addEventListener("click", function () {
+    $("incode").value = "";
+  });
+
+  $("btnRefreshStats").addEventListener("click", function () {
+    if (!engine) return;
+    engine.refreshStats().then(function (stats) {
+      lastStats = stats;
+      refreshDetails();
+      activity("sys", "stats refreshed");
+    });
+  });
+
+  window.addEventListener("beforeunload", function () {
+    if (engine) {
+      try { engine.close("Tab closed"); } catch (e) {}
+    }
+  });
+
+  /* ------------------------------ boot ------------------------------ */
+
+  readConfig();
+  $("envRtc").textContent = (typeof window.RTCPeerConnection === "function" ? "RTCPeerConnection OK" : "MISSING")
+    + " \u00b7 " + (typeof window.RTCDataChannel === "function" ? "RTCDataChannel OK" : "RTCDataChannel MISSING");
+  $("envSecure").textContent = (window.isSecureContext ? "yes (local file)" : "no (may restrict WebRTC)");
+  setStatus("", "IDLE", "Pick a mode, then create an offer or paste one.");
+  setStep(1);
+  activity("sys", "engine " + HB_CODE_VERSION + " ready \u00b7 mode=" + mode + " \u00b7 label=" + label);
+  if (typeof window.RTCPeerConnection !== "function") {
+    setStatus("bad", "WEBRTC MISSING", "this browser does not expose RTCPeerConnection");
+    activity("error", "RTCPeerConnection is unavailable in this browser");
+  }
+  updateCharCount();
+  refreshDetails();
+})();
+</script>
+</body>
+</html>
