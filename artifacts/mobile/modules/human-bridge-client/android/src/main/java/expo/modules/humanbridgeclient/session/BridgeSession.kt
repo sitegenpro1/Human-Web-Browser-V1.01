@@ -119,7 +119,7 @@ class BridgeSession(
       throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Text rate limit exceeded (120 per 10 seconds).")
     }
     val id = nextTextId.incrementAndGet() and 0xFFFFFFFFL
-    writeNow(WireFrame(FrameType.TEXT, SessionMessages.text(id, text, params.maxTextBytes)))
+    writeNow(WireFrame(FrameType.TEXT, SessionMessages.text(id, text, params.maxTextBytes.toInt())))
   }
 
   /** Blocking. Sends a file; returns the final result after receiver acknowledgement. */
@@ -196,7 +196,7 @@ class BridgeSession(
               terminate("text rate limit exceeded", transient = false, sendBye = false)
               return
             }
-            val message = SessionMessages.parseText(frame.payload, params.maxTextBytes)
+            val message = SessionMessages.parseText(frame.payload, params.maxTextBytes.toInt())
             runCatching { listener?.onText(message.text, System.currentTimeMillis()) }
           }
           FrameType.FILE_OFFER,
@@ -210,7 +210,7 @@ class BridgeSession(
           -> transfers.handleFrame(frame)
 
           FrameType.EXTEND -> Unit
-          FrameType.PING -> sendFrame(WireFrame(FrameType.PONG))
+          FrameType.PING -> sendFrame(WireFrame.empty(FrameType.PONG))
           FrameType.PONG -> Unit
           FrameType.BYE -> {
             val reason = SessionMessages.parseBye(frame.payload)
@@ -277,7 +277,7 @@ class BridgeSession(
       }
       if (n == 0) {
         if (total == 0 && allowEof) return 0
-        throw EOFException("read returned 0")
+        throw IOException("read returned 0")
       }
       total += n
     }

@@ -158,7 +158,9 @@ class HumanBridgeClientModule : Module() {
         remoteAddress = qr.ip,
         downloadDirectory = downloadDir,
         onClosed = { reason, transient ->
-          sessionRef.compareAndSet(session, null)
+          // Single-session invariant: only one live session exists at a time, so clearing
+          // the ref is safe (startPairing refuses to start while one is active).
+          sessionRef.set(null)
           sendEvent("onConnection", mapOf("status" to "disconnected", "reason" to reason, "transient" to transient))
         },
       )

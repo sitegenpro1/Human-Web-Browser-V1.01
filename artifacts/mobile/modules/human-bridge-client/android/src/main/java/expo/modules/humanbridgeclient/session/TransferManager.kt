@@ -168,7 +168,7 @@ class TransferManager(
       setOutgoingStatus(tx, TransferStatus.ACTIVE, null)
 
       open().use { input ->
-        val buffer = ByteArray(params.chunkBytes)
+        val buffer = ByteArray(params.chunkBytes.toInt())
         var index = 0L
         var sent = 0L
         while (sent < size) {
@@ -425,7 +425,7 @@ class TransferManager(
   }
 
   private fun handleData(frame: WireFrame) {
-    val (id, index, data) = SessionMessages.parseFileData(frame.payload, params.chunkBytes)
+    val (id, index, data) = SessionMessages.parseFileData(frame.payload, params.chunkBytes.toInt())
     val tx: IncomingTx
     synchronized(lock) {
       tx = incoming[id] ?: return
