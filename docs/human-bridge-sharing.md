@@ -108,3 +108,32 @@ activity log never records file content
   plus a physical scan or code exchange.
 - **The raw-TLS Windows app path.** Unchanged by this work; its "TLS handshake
   failed" is a separate, PC-side issue.
+
+## Build artifact
+
+`artifacts/mobile/hwb-universal.apk`, EAS build `4d1664cc-0415-4600-b649-4703e44fc4ae`.
+
+| Check | Value |
+|---|---|
+| Size | 92,916,691 bytes (88.61 MB) |
+| SHA-256 | `3E80B63A9D95A9CFE33F2F0BE8F7DA1A749FC53A906AEA7897741622E2D4101F` |
+| Package | `com.humanwebbrowser.app` |
+| minSdk / targetSdk | 24 (Android 7.0) / 36 (Android 16) |
+| ABIs in `lib/` | `arm64-v8a`, `armeabi-v7a`, `x86_64` (84 native libs) |
+| Permissions | `CAMERA` present, `RECORD_AUDIO` stripped |
+| Native module | `HumanBridgeClient`, `getDeviceIdentity`, `startPairing`, `approvePairing`, `declinePairing`, `getTrustedDevices`, `removeTrustedDevice` in `classes.dex` |
+| Sharing code | `offer-file`, `accept-file`, `reject-file`, `cancel-transfer`, `file-complete`, `pickFileForSending`, `saveReceivedFile`, `SharingPanel` in the embedded JS bundle |
+| Signature | APK Signing Block present |
+
+`TlsPinning` does not appear in the DEX by name because R8 obfuscates internal
+Kotlin class names in a release build. The JS-facing module methods are present,
+which is the reliable surface.
+
+### Why gradle.properties is tracked
+
+EAS uploads the existing `android/` directory and skips `expo prebuild`, so a
+config plugin never touches `gradle.properties`. The ABI list therefore lives in
+`artifacts/mobile/android/gradle.properties`, which is now committed with `-f`.
+The first universal attempt shipped arm64-only at 42 MB because that line still
+read `arm64-v8a`; the plugin edit was inert. This is caught by inspecting `lib/`
+in the produced APK, not by trusting the file size.
