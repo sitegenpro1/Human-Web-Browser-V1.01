@@ -21,6 +21,17 @@
         "buildType": "apk"
       }
     },
+    "diagnostic": {
+      "distribution": "internal",
+      "channel": "diagnostic",
+      "pnpm": "10.26.1",
+      "env": {
+        "EXPO_PUBLIC_NAV_TRACE": "1"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "apk": {
       "distribution": "internal",
       "channel": "production",

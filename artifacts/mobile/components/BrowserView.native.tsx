@@ -1553,6 +1553,10 @@ function handleNavChange(state: WebViewNavigation) {
     <WebView<{}>
       ref={webViewRef}
       source={{ uri: url }}
+      // Diagnostic-only: WebView DevTools. Gated on an env var that is set ONLY in
+      // the `diagnostic` EAS profile, so production builds compile this to `false`
+      // and never expose DevTools. Remove this line to drop the capability.
+      webviewDebuggingEnabled={process.env.EXPO_PUBLIC_NAV_TRACE === "1"}
       javaScriptEnabled
       domStorageEnabled
       allowsInlineMediaPlayback
