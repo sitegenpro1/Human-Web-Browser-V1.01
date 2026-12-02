@@ -1,20 +1,20 @@
 {
-  "generatedAt": "2026-11-28T11:59:03.030Z",
+  "generatedAt": "2026-12-02T07:59:04.687Z",
   "kind": "stage1-real-chromium-two-tabs",
   "note": "Real WebRTC in desktop Chromium driving the shipped HumanBridge.html. NOT evidence for the Android WebView.",
   "browserPath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "headless": true,
-  "origin": "http://127.0.0.1:64788/bridge",
+  "origin": "http://127.0.0.1:60672/bridge",
   "companionHtml": "HumanBridge.html",
-  "companionSha256": "3933732999910625a5d9c01dabc7936c7d77c8f1f544cea8c75e2c0cb4724269",
-  "companionBytes": 60757,
+  "companionSha256": "fd93f334c4802fb3607eaaeae8ea9b527b9a2dd23371b3cafc038ea24f636a05",
+  "companionBytes": 93638,
   "verdict": "PASS",
   "failedSteps": [],
   "steps": [
     {
       "status": "PASS",
       "name": "both tabs booted into IDLE",
-      "detail": "http://127.0.0.1:64788/bridge"
+      "detail": "http://127.0.0.1:60672/bridge"
     },
     {
       "status": "PASS",
@@ -39,12 +39,12 @@
     {
       "status": "PASS",
       "name": "offer exported after ICE gathering",
-      "detail": "918 chars, prefix HB1.O."
+      "detail": "919 chars, prefix HB1.O."
     },
     {
       "status": "PASS",
       "name": "offer code survives a whitespace-mangled paste",
-      "detail": "922 chars incl. newlines"
+      "detail": "923 chars incl. newlines"
     },
     {
       "status": "PASS",
@@ -54,7 +54,7 @@
     {
       "status": "PASS",
       "name": "answer exported after ICE gathering",
-      "detail": "918 chars"
+      "detail": "917 chars"
     },
     {
       "status": "PASS",
@@ -74,7 +74,7 @@
     {
       "status": "PASS",
       "name": "DTLS fingerprints are distinct and mirrored",
-      "detail": "A local=sha-256 83:0c:b9:10:c6:8a:2a:d... B local=sha-256 e1:ef:25:66:cd:cf:88:f..."
+      "detail": "A local=sha-256 c1:79:1a:18:a6:7d:19:9... B local=sha-256 78:aa:a7:16:8d:59:75:0..."
     },
     {
       "status": "PASS",
@@ -94,7 +94,7 @@
     {
       "status": "PASS",
       "name": "received text passed its SHA-256 check",
-      "detail": "PC-Desktop · 16:59:02 · sha 48efc03b99ad"
+      "detail": "PC-Desktop · 12:59:04 · sha 48efc03b99ad"
     },
     {
       "status": "PASS",
@@ -149,7 +149,7 @@
     {
       "status": "PASS",
       "name": "second offer is a distinct code, not a replayed one",
-      "detail": "918 chars, differs from the first offer"
+      "detail": "919 chars, differs from the first offer"
     },
     {
       "status": "PASS",
@@ -160,14 +160,14 @@
   "pcDetails": {
     "role": "offerer",
     "peer": "Phone-Role",
-    "localFp": "sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b",
-    "remoteFp": "sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f",
+    "localFp": "sha-256 c1:79:1a:18:a6:7d:19:9e:0b:7a:36:89:f1:8f:e8:db:1a:88:ff:51:a9:06:8e:82:b5:fa:c9:64:a6:e4:1c:9a",
+    "remoteFp": "sha-256 78:aa:a7:16:8d:59:75:07:8a:fa:01:d8:ea:ae:0b:bd:4f:dd:ef:a8:7b:4a:98:26:d5:8c:f8:ef:fc:6f:45:38",
     "fpMatch": "different (expected: each peer has its own key)",
     "dtls": "connected / TLS_AES_128_GCM_SHA256",
     "pair": "succeeded local=host remote=host",
     "ice": "ICE=connected conn=connected",
     "counts": "0 / 0",
-    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-11-28T11:59:01.537Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: offerer\nlabel: PC-Desktop\nremote label: Phone-Role\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b\nremote fingerprint: sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f\nsent / received: 0 / 0\nsession id: hb-sr54ksy5\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 918 chars",
+    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-12-02T07:59:03.439Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: offerer\nlabel: PC-Desktop\nremote label: Phone-Role\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 c1:79:1a:18:a6:7d:19:9e:0b:7a:36:89:f1:8f:e8:db:1a:88:ff:51:a9:06:8e:82:b5:fa:c9:64:a6:e4:1c:9a\nremote fingerprint: sha-256 78:aa:a7:16:8d:59:75:07:8a:fa:01:d8:ea:ae:0b:bd:4f:dd:ef:a8:7b:4a:98:26:d5:8c:f8:ef:fc:6f:45:38\nsent / received: 0 / 0\nsession id: hb-adg1vnx3\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 919 chars",
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
     "hasRTCPeerConnection": true,
     "hasRTCDataChannel": true,
@@ -176,18 +176,18 @@
   "phoneDetails": {
     "role": "answerer",
     "peer": "PC-Desktop",
-    "localFp": "sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f",
-    "remoteFp": "sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b",
+    "localFp": "sha-256 78:aa:a7:16:8d:59:75:07:8a:fa:01:d8:ea:ae:0b:bd:4f:dd:ef:a8:7b:4a:98:26:d5:8c:f8:ef:fc:6f:45:38",
+    "remoteFp": "sha-256 c1:79:1a:18:a6:7d:19:9e:0b:7a:36:89:f1:8f:e8:db:1a:88:ff:51:a9:06:8e:82:b5:fa:c9:64:a6:e4:1c:9a",
     "fpMatch": "different (expected: each peer has its own key)",
     "dtls": "connected / TLS_AES_128_GCM_SHA256",
     "pair": "succeeded local=host remote=host",
     "ice": "ICE=connected conn=connected",
     "counts": "0 / 0",
-    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-11-28T11:59:01.537Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: answerer\nlabel: Phone-Role\nremote label: PC-Desktop\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 e1:ef:25:66:cd:cf:88:fa:8f:f7:f5:c7:15:e7:e7:87:99:3b:da:7e:d2:35:69:0d:ea:c0:e0:2b:52:0a:8e:0f\nremote fingerprint: sha-256 83:0c:b9:10:c6:8a:2a:dd:7d:ac:ca:1f:ad:1f:96:34:6d:ff:03:80:b9:80:3b:ef:c8:63:07:52:5d:fd:a4:1b\nsent / received: 0 / 0\nsession id: hb-sr54ksy5\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 918 chars",
+    "diagnostics": "HUMAN BRIDGE STAGE 1 DIAGNOSTICS\ntime: 2026-12-02T07:59:03.439Z\nengine version: 1\nmode: direct (no STUN, no TURN)\nrole: answerer\nlabel: Phone-Role\nremote label: PC-Desktop\nRTCPeerConnection: true\nRTCDataChannel: true\nsecure context: true\nlocal fingerprint: sha-256 78:aa:a7:16:8d:59:75:07:8a:fa:01:d8:ea:ae:0b:bd:4f:dd:ef:a8:7b:4a:98:26:d5:8c:f8:ef:fc:6f:45:38\nremote fingerprint: sha-256 c1:79:1a:18:a6:7d:19:9e:0b:7a:36:89:f1:8f:e8:db:1a:88:ff:51:a9:06:8e:82:b5:fa:c9:64:a6:e4:1c:9a\nsent / received: 0 / 0\nsession id: hb-adg1vnx3\nstate: open\nchannel: open\niceConnectionState: connected\nconnectionState: connected\ndtls state: connected\ndtls cipher: TLS_AES_128_GCM_SHA256\ncandidate pair: {\"state\":\"succeeded\",\"localType\":\"host\",\"remoteType\":\"host\"}\nuser agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36\nlast exported code length: 917 chars",
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
     "hasRTCPeerConnection": true,
     "hasRTCDataChannel": true,
     "secureContext": true
   },
-  "durationMs": 4527
+  "durationMs": 5442
 }

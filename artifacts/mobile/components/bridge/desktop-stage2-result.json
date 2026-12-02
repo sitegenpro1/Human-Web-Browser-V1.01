@@ -1,0 +1,117 @@
+{
+  "ok": true,
+  "generatedAt": "2026-12-02T08:00:55.517Z",
+  "durationMs": 17143,
+  "browser": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "headless": true,
+  "htmlSha256": "fd93f334c4802fb3607eaaeae8ea9b527b9a2dd23371b3cafc038ea24f636a05",
+  "files": {
+    "text": {
+      "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\hb-stage2-files-z8XsaW\\hello human bridge.txt",
+      "sha256": "1a5553dfef83fca12651b9bb9851887cf29623d255e7d0b713200bfc57fcffd5"
+    },
+    "big": {
+      "path": "C:\\Users\\Admin\\AppData\\Local\\Temp\\hb-stage2-files-z8XsaW\\random-3mb.bin",
+      "sha256": "cac289feaed9d0040481f4b367ed17c339cd22252fe6102ac50f540c89f56a35"
+    }
+  },
+  "passed": 19,
+  "failed": 0,
+  "steps": [
+    {
+      "status": "PASS",
+      "name": "both tabs booted into IDLE",
+      "detail": "http://127.0.0.1:60773/bridge"
+    },
+    {
+      "status": "PASS",
+      "name": "offer produced",
+      "detail": "893 chars"
+    },
+    {
+      "status": "PASS",
+      "name": "answer produced",
+      "detail": "893 chars"
+    },
+    {
+      "status": "PASS",
+      "name": "both peers CONNECTED over a real DataChannel",
+      "detail": "DTLS active"
+    },
+    {
+      "status": "PASS",
+      "name": "file picker unlocks on connect",
+      "detail": "btnPickFile disabled=false"
+    },
+    {
+      "status": "PASS",
+      "name": "file chosen through the real input",
+      "detail": "67 bytes of UTF-8"
+    },
+    {
+      "status": "PASS",
+      "name": "receiver sees the offer with Accept/Decline",
+      "detail": "[\"hello human bridge.txt\"]"
+    },
+    {
+      "status": "PASS",
+      "name": "text file completes on the receiver",
+      "detail": "← phone · 80 B · complete · verified"
+    },
+    {
+      "status": "PASS",
+      "name": "sender is told the peer verified it",
+      "detail": "phone → · 80 B · complete · verified"
+    },
+    {
+      "status": "PASS",
+      "name": "saved text file is byte-identical (sha-256)",
+      "detail": "expected 1a5553dfef83fca1... got 1a5553dfef83fca1... (80 bytes)"
+    },
+    {
+      "status": "PASS",
+      "name": "live progress with percent and speed is reported",
+      "detail": "phone → · 256.0 KB / 3.0 MB · 8.3% · 10.0 MB/s · eta 0s"
+    },
+    {
+      "status": "PASS",
+      "name": "3 MB file completes",
+      "detail": "← phone · 3.0 MB · complete · verified"
+    },
+    {
+      "status": "PASS",
+      "name": "3 MB file is byte-identical (sha-256)",
+      "detail": "expected cac289feaed9d004... got cac289feaed9d004... (3145728 bytes)"
+    },
+    {
+      "status": "PASS",
+      "name": "reverse direction (other peer -> PC) works",
+      "detail": "same code path, opposite roles"
+    },
+    {
+      "status": "PASS",
+      "name": "reverse-direction file is byte-identical",
+      "detail": "34 bytes"
+    },
+    {
+      "status": "PASS",
+      "name": "decline is reported to the sender",
+      "detail": "phone → · 80 B · declined"
+    },
+    {
+      "status": "PASS",
+      "name": "activity log never records file content",
+      "detail": "35 metadata lines, no payload"
+    },
+    {
+      "status": "PASS",
+      "name": "no relay candidate was used",
+      "detail": "direct-only mode"
+    },
+    {
+      "status": "PASS",
+      "name": "document is the real standalone companion",
+      "detail": "Human Bridge"
+    }
+  ]
+}

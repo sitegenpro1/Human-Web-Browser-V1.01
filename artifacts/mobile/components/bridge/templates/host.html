@@ -58,6 +58,36 @@
       });
       return;
     }
+    if (evt.type === "file-complete") {
+      // Only a verified incoming file carries payload bytes. Base64 is the safe
+      // way across postMessage, and the RN side writes it with expo-file-system.
+      var payload = null;
+      if (evt.ok && evt.direction === "in" && evt.bytes) {
+        try { payload = hbBytesToBase64(evt.bytes); } catch (e) { payload = null; }
+      }
+      say("file " + evt.direction + " '" + evt.name + "' " + evt.size + "B ok=" + String(evt.ok));
+      post({
+        type: "file-complete",
+        id: evt.id,
+        direction: evt.direction,
+        name: evt.name,
+        size: evt.size,
+        mime: evt.mime || null,
+        ok: evt.ok,
+        base64: payload,
+      });
+      return;
+    }
+    if (evt.type === "file-offer") {
+      say("file-offer '" + evt.name + "' " + evt.size + "B id=" + evt.id);
+      post(evt);
+      return;
+    }
+    if (evt.type === "transfer") {
+      // Progress only. Never carries file content.
+      post(evt);
+      return;
+    }
     if (evt.type === "log") {
       say("[" + evt.level + "] " + evt.message);
       post(evt);
@@ -151,6 +181,59 @@
           } catch (error) {
             reply(requestId, false, error && error.message ? error.message : String(error));
           }
+          return true;
+
+        // ---- file transfer -------------------------------------------------
+        // The RN side hands over base64 because JSON is the only safe channel
+        // through injectJavaScript. Base64 costs a one-off +33% inside the
+        // WebView; the engine still moves raw binary chunks on the wire.
+        case "offer-file": {
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          var fileBytes = hbBase64ToBytes(cmd.base64 || "");
+          if (!fileBytes || !fileBytes.length) { reply(requestId, false, "File content is empty."); return false; }
+          try {
+            var offered = engine.offerFile({
+              name: String(cmd.name || "file"),
+              size: fileBytes.length,
+              mime: String(cmd.mime || "application/octet-stream"),
+              bytes: new Uint8Array(fileBytes),
+            });
+            reply(requestId, true, offered);
+          } catch (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          }
+          return true;
+        }
+
+        case "accept-file":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          try {
+            reply(requestId, true, engine.acceptFile(String(cmd.id || "")));
+          } catch (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          }
+          return true;
+
+        case "reject-file":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          try {
+            reply(requestId, true, engine.rejectFile(String(cmd.id || ""), cmd.reason));
+          } catch (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          }
+          return true;
+
+        case "cancel-transfer":
+          if (!engine) { reply(requestId, false, "No session."); return false; }
+          try {
+            reply(requestId, true, engine.cancelTransfer(String(cmd.id || "")));
+          } catch (error) {
+            reply(requestId, false, error && error.message ? error.message : String(error));
+          }
+          return true;
+
+        case "transfers":
+          reply(requestId, true, engine ? engine.transfers() : []);
           return true;
 
         case "close":

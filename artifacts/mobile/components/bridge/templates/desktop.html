@@ -75,6 +75,16 @@ button.small{padding:7px 10px;font-size:11px}
   padding:11px 13px;font-size:11.5px;color:#ffcf8a;line-height:1.5;margin-bottom:12px}
 .warnbox strong{color:#ffb020}
 .hidden{display:none}
+.xfer{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.xfer-row{border:1px solid var(--border);border-radius:10px;padding:9px 10px;font-size:12px;background:var(--input)}
+.xfer-top{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.xfer-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.xfer-meta{color:var(--muted);font-size:11px;white-space:nowrap}
+.xfer-bar{height:6px;border-radius:99px;background:#000;margin-top:8px;overflow:hidden}
+.xfer-fill{height:100%;width:0%;background:#4caf7d;transition:width .12s linear}
+.xfer-fill.fail{background:#c0563f}
+.xfer-fill.wait{background:#5a5f7a}
+.xfer-btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .badge{font-size:9px;font-weight:800;letter-spacing:.08em;border-radius:5px;
   padding:2px 6px;border:1px solid var(--border);color:var(--muted)}
 .badge.ok{color:var(--ok);border-color:#14523f;background:#07160f}
@@ -189,7 +199,23 @@ button.small{padding:7px 10px;font-size:11px}
   </div>
 
   <div class="card">
-    <h2>3 &middot; Messages</h2>
+    <h2>3 &middot; Files &amp; text sharing <span class="badge" id="shareBadge">idle</span></h2>
+
+    <div id="incomingList"></div>
+
+    <div class="row" style="margin-top:10px">
+      <div style="flex:0 0 auto">
+        <input type="file" id="filePick" style="display:none" />
+        <button id="btnPickFile" disabled>Choose file&hellip;</button>
+      </div>
+      <div style="flex:1 1 auto" class="note" id="pickNote">No file chosen.</div>
+    </div>
+
+    <div class="xfer" id="outgoingList"></div>
+  </div>
+
+  <div class="card">
+    <h2>4 &middot; Messages</h2>
     <div class="chat" id="chat"></div>
     <textarea id="draft" rows="3" placeholder="Type a message. Enter sends, Shift+Enter adds a line." style="margin-top:10px"></textarea>
     <div class="row" style="margin-top:8px">
@@ -380,6 +406,9 @@ button.small{padding:7px 10px;font-size:11px}
           setStatus("open", "CONNECTED", evt.reason || "DataChannel open");
           setStep(4);
           $("btnSend").disabled = false;
+          $("btnPickFile").disabled = false;
+          $("shareBadge").textContent = "ready";
+          $("shareBadge").className = "badge ok";
           activity("info", "connected \u00b7 mode=" + mode + (remoteLabel ? " \u00b7 peer=" + remoteLabel : ""));
         } else if (state === "failed") {
           setStatus("bad", "FAILED", evt.reason || "connection failed");
@@ -463,6 +492,34 @@ button.small{padding:7px 10px;font-size:11px}
         refreshDetails();
         break;
 
+      case "file-offer":
+        renderIncomingOffer({
+          id: evt.id, name: evt.name, size: evt.size, mime: evt.mime, direction: "in",
+          state: "waiting-accept", bytes: 0, percent: 0, speed: 0, etaMs: null,
+        });
+        activity("info", "incoming file '" + evt.name + "' (" + hbBytes(evt.size) + ") \u2014 waiting for you");
+        break;
+
+      case "transfer":
+        renderTransfer(evt);
+        break;
+
+      case "file-complete":
+        if (evt.direction === "out") {
+          sent += 0;
+          activity(evt.ok ? "info" : "error",
+            "file sent '" + evt.name + "' " + hbBytes(evt.size) + " \u00b7 " + (evt.ok ? "verified by phone" : "FAILED"));
+        } else {
+          if (evt.ok && evt.bytes) {
+            // The engine hands us the reassembled Uint8Array; keep it as base64
+            // so Save can build a Blob without holding a second typed array.
+            try { receivedB64[evt.id] = hbBytesToBase64(evt.bytes); } catch (e) { receivedB64[evt.id] = null; }
+          }
+          activity(evt.ok ? "info" : "error",
+            "file received '" + evt.name + "' " + hbBytes(evt.size) + " \u00b7 " + (evt.ok ? "sha-256 verified" : "INTEGRITY FAILED"));
+        }
+        break;
+
       case "failure":
         activity("error", "failure \u00b7 " + evt.reason);
         break;
@@ -471,6 +528,224 @@ button.small{padding:7px 10px;font-size:11px}
         activity(evt.level === "warn" ? "warn" : evt.level === "error" ? "error" : "sys", evt.message);
         break;
     }
+  }
+
+  /* ---------------------- sharing panel: rendering ---------------------- */
+
+  function hbBytes(n) {
+    if (n == null) return "\u2014";
+    if (n < 1024) return String(n) + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+    return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  }
+
+  function hbRate(bytesPerSec) {
+    if (!bytesPerSec || bytesPerSec <= 0) return "\u2014";
+    return hbBytes(bytesPerSec) + "/s";
+  }
+
+  function hbEta(ms) {
+    if (ms == null || !isFinite(ms) || ms <= 0) return "\u2014";
+    var s = Math.round(ms / 1000);
+    if (s < 60) return String(s) + "s";
+    var m = Math.floor(s / 60);
+    return String(m) + "m " + String(s % 60) + "s";
+  }
+
+  // transferId -> { el, fill, bar, meta, btns }
+  var rows = {};
+
+  // Keyed by direction + id: transfer ids are allocated per engine, so an
+  // incoming "f1" and an outgoing "f1" are two different transfers and must
+  // never share a row.
+  function rowKey(t) {
+    return String(t.direction) + ":" + String(t.id);
+  }
+
+  function rowFor(t) {
+    var key = rowKey(t);
+    var existing = rows[key];
+    if (existing) return existing;
+
+    var host = t.direction === "in" ? "incomingList" : "outgoingList";
+    var row = document.createElement("div");
+    row.className = "xfer-row";
+
+    var top = document.createElement("div");
+    top.className = "xfer-top";
+    var nameEl = document.createElement("div");
+    nameEl.className = "xfer-name";
+    nameEl.textContent = t.name;
+    nameEl.title = t.name;
+    var metaEl = document.createElement("div");
+    metaEl.className = "xfer-meta";
+    top.appendChild(nameEl);
+    top.appendChild(metaEl);
+
+    var bar = document.createElement("div");
+    bar.className = "xfer-bar";
+    var fill = document.createElement("div");
+    fill.className = "xfer-fill";
+    bar.appendChild(fill);
+
+    var btns = document.createElement("div");
+    btns.className = "xfer-btns";
+
+    row.appendChild(top);
+    row.appendChild(bar);
+    row.appendChild(btns);
+    $(host).appendChild(row);
+
+    rows[key] = { el: row, fill: fill, meta: metaEl, btns: btns };
+    return rows[key];
+  }
+
+  function hbBtn(label, cls, onClick) {
+    var b = document.createElement("button");
+    b.className = "small " + (cls || "ghost");
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function setMeta(r, text) {
+    r.meta.textContent = text;
+  }
+
+  function renderTransfer(t) {
+    if (!t || !t.id) return;
+    var r = rowFor(t);
+    var pct = Math.max(0, Math.min(100, t.percent || 0));
+    r.fill.style.width = pct + "%";
+    r.fill.className = "xfer-fill" +
+      (t.state === "failed" || t.state === "rejected" ? " fail" :
+       t.state === "waiting-accept" ? " wait" : "");
+
+    var arrow = t.direction === "in" ? "\u2190 phone" : "phone \u2192";
+    var st = t.state;
+
+    if (st === "waiting-accept") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 waiting");
+    } else if (st === "receiving") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.bytes) + " / " + hbBytes(t.size) +
+        " \u00b7 " + pct.toFixed(1) + "% \u00b7 " + hbRate(t.speed));
+    } else if (st === "sending") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.bytes) + " / " + hbBytes(t.size) +
+        " \u00b7 " + pct.toFixed(1) + "% \u00b7 " + hbRate(t.speed) + " \u00b7 eta " + hbEta(t.etaMs));
+    } else if (st === "verifying") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 verifying sha-256\u2026");
+    } else if (st === "done") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 complete \u00b7 verified");
+      r.fill.style.width = "100%";
+    } else if (st === "failed") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 failed: " + String(t.error || "unknown"));
+    } else if (st === "rejected") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 declined");
+    } else if (st === "cancelled") {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 cancelled");
+    } else {
+      setMeta(r, arrow + " \u00b7 " + hbBytes(t.size) + " \u00b7 " + st);
+    }
+
+    // Rebuild buttons each pass; cheap and always matches the current state.
+    while (r.btns.firstChild) r.btns.removeChild(r.btns.firstChild);
+
+    if (t.direction === "in" && st === "waiting-accept") {
+      r.btns.appendChild(hbBtn("Accept", "", function () {
+        try { engine.acceptFile(t.id); } catch (e) { activity("error", String(e.message || e)); }
+      }));
+      r.btns.appendChild(hbBtn("Decline", "danger", function () {
+        try { engine.rejectFile(t.id, "declined on the PC"); } catch (e) {}
+      }));
+    }
+
+    if (st === "sending" || st === "receiving" || st === "waiting-accept" || st === "verifying") {
+      r.btns.appendChild(hbBtn("Cancel", "danger", function () {
+        try { engine.cancelTransfer(t.id); } catch (e) {}
+      }));
+    }
+
+    if (t.direction === "in" && st === "done") {
+      r.btns.appendChild(hbBtn("Save", "ghost", function () { saveReceived(t.id, t.name, t.mime); }));
+    }
+  }
+
+  // Received payloads are held in memory only until saved. Nothing is written
+  // to disk unless the user clicks Save.
+  var receivedB64 = {};
+
+  function saveReceived(id, name, mime) {
+    var b64 = receivedB64[id];
+    if (!b64) { activity("error", "the bytes for '" + name + "' are no longer in memory"); return; }
+    try {
+      var bytes = hbBase64ToBytes(b64);
+      var blob = new Blob([new Uint8Array(bytes)], { type: mime || "application/octet-stream" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+      activity("info", "saved '" + name + "' to your downloads folder");
+    } catch (e) {
+      activity("error", "could not save '" + name + "': " + String(e.message || e));
+    }
+  }
+
+  function renderIncomingOffer(t) {
+    renderTransfer(t);
+  }
+
+  /* ---------------------- sharing panel: sending ----------------------- */
+
+  var pendingFile = null;
+
+  function pickFile() {
+    $("filePick").click();
+  }
+
+  function onFileChosen(ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    if (f.size > 512 * 1024 * 1024) {
+      activity("error", "file is larger than the 512 MB limit");
+      $("pickNote").textContent = "Too large \u2014 512 MB maximum.";
+      return;
+    }
+    pendingFile = f;
+    $("pickNote").textContent = f.name + " \u00b7 " + hbBytes(f.size) + " \u00b7 click Send to offer it";
+    var sendBtn = $("btnSendFile");
+    if (sendBtn) sendBtn.remove();
+    var b = hbBtn("Send this file", "", function () { sendPendingFile(); });
+    b.id = "btnSendFile";
+    $("pickNote").parentNode.appendChild(b);
+  }
+
+  function sendPendingFile() {
+    if (!pendingFile) return;
+    if (!engine || engine.state !== "open") { activity("error", "not connected"); return; }
+    var f = pendingFile;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var bytes = new Uint8Array(reader.result);
+        engine.offerFile({ name: f.name, size: bytes.length, mime: f.type || "application/octet-stream", bytes: bytes });
+        activity("info", "offered '" + f.name + "' (" + hbBytes(bytes.length) + ")");
+        pendingFile = null;
+        $("pickNote").textContent = "No file chosen.";
+        var b = $("btnSendFile");
+        if (b) b.remove();
+      } catch (e) {
+        activity("error", "could not offer the file: " + String(e.message || e));
+      }
+    };
+    reader.onerror = function () {
+      activity("error", "could not read the file from disk");
+    };
+    reader.readAsArrayBuffer(f);
   }
 
   function ensureEngine() {
@@ -593,6 +868,9 @@ button.small{padding:7px 10px;font-size:11px}
     setStep(0);
     busy(false);
     $("btnSend").disabled = true;
+    $("btnPickFile").disabled = true;
+    $("shareBadge").textContent = "idle";
+    $("shareBadge").className = "badge";
     engine = null;
     role = "idle";
     $("detRole").textContent = "idle";
@@ -611,6 +889,8 @@ button.small{padding:7px 10px;font-size:11px}
   }
 
   $("btnSend").addEventListener("click", sendCurrent);
+$("btnPickFile").addEventListener("click", pickFile);
+$("filePick").addEventListener("change", onFileChosen);
   $("draft").addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();

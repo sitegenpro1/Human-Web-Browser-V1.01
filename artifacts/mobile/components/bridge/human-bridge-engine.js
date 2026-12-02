@@ -265,8 +265,104 @@ function hbShortFingerprint(fp) {
   return fp.algorithm + ":" + fp.value.slice(0, 23) + "...";
 }
 
-/* ----------------------------- the engine ---------------------------- */
+/* --------------------------- file transfer --------------------------- */
 
+/**
+ * File transfer rides the SAME encrypted DataChannel as text. There is no new
+ * transport, no new trust decision and no server: a file is just more frames on
+ * a channel whose DTLS encryption and fingerprint verification already passed.
+ *
+ * Wire format (all control frames are JSON, chunks are binary):
+ *
+ *   { t:"file-offer", id, name, size, mime, sha, chunks }
+ *   { t:"file-accept", id } | { t:"file-reject", id, reason }
+ *   { t:"file-chunk", id, seq, bytes }        // binary frame: 1-byte header + JSON meta
+ *   { t:"file-done", id }
+ *   { t:"file-ack", id, sha, ok }             // receiver confirms whole-file hash
+ *   { t:"file-cancel", id, reason }
+ *
+ * Chunk framing: a binary frame is
+ *   [u8 type=0x46][u8 idLen][id ascii][u32 chunkIndex][payload...]
+ * so no base64 expansion is needed for the bulk bytes (base64 would cost 33%
+ * more bandwidth and a full string copy per chunk), and the transfer id travels
+ * with every byte so concurrent transfers can never cross-contaminate.
+ */
+
+var HB_FILE_CHUNK = 16 * 1024; // bytes of payload per binary frame
+var HB_FILE_MAX = 512 * 1024 * 1024; // refuse absurd single files
+var HB_FILE_WINDOW = 16; // chunks in flight before we wait for a receipt
+var HB_BIN_TYPE_FILE_CHUNK = 0x46;
+
+function hbBytesToBase64(bytes) {
+  var ascii = "";
+  for (var i = 0; i < bytes.length; i++) ascii += String.fromCharCode(bytes[i]);
+  return hbBtoa(ascii);
+}
+
+function hbBase64ToBytes(b64) {
+  var ascii = hbAtob ? hbAtob(String(b64 || "")) : "";
+  var out = new Array(ascii.length);
+  for (var i = 0; i < ascii.length; i++) out[i] = ascii.charCodeAt(i) & 0xff;
+  return out;
+}
+
+/** SHA-256 over raw bytes (not UTF-8 text), so a file hash is byte-exact. */
+function hbSha256RawBytes(bytes) {
+  var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  // Accept Uint8Array, ArrayBuffer or a plain array. Normalise to a plain array
+  // because the padding below uses push(); a Uint8Array has no push and would
+  // throw, and its fixed length would clip the padding anyway.
+  var msg = [];
+  if (bytes && typeof bytes.length === "number") {
+    for (var m = 0; m < bytes.length; m++) msg.push(bytes[m] & 0xff);
+  } else if (bytes && typeof bytes.byteLength === "number") {
+    var view = new Uint8Array(bytes);
+    for (var m2 = 0; m2 < view.length; m2++) msg.push(view[m2]);
+  }
+  var msgLen = msg.length;
+  var bitLenHi = Math.floor((msgLen * 8) / 0x100000000);
+  var bitLenLo = (msgLen * 8) >>> 0;
+  msg.push(0x80);
+  while (msg.length % 64 !== 56) msg.push(0x00);
+  msg.push((bitLenHi >>> 24) & 0xff, (bitLenHi >>> 16) & 0xff, (bitLenHi >>> 8) & 0xff, bitLenHi & 0xff);
+  msg.push((bitLenLo >>> 24) & 0xff, (bitLenLo >>> 16) & 0xff, (bitLenLo >>> 8) & 0xff, bitLenLo & 0xff);
+  var W = new Array(64);
+  for (var offset = 0; offset < msg.length; offset += 64) {
+    for (var t = 0; t < 16; t++) {
+      W[t] = (msg[offset + t * 4] << 24) | (msg[offset + t * 4 + 1] << 16) | (msg[offset + t * 4 + 2] << 8) | msg[offset + t * 4 + 3];
+    }
+    for (var t2 = 16; t2 < 64; t2++) {
+      var w15 = W[t2 - 15];
+      var w2 = W[t2 - 2];
+      var s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+      var s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+      W[t2] = (W[t2 - 16] + s0 + W[t2 - 7] + s1) | 0;
+    }
+    var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (var t3 = 0; t3 < 64; t3++) {
+      var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      var ch = (e & f) ^ (~e & g);
+      var temp1 = (h + S1 + ch + HB_SHA256_K[t3] + W[t3]) | 0;
+      var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      var maj = (a & b) ^ (a & c) ^ (b & c);
+      var temp2 = (S0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + temp1) | 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+  var hex = "";
+  for (var k = 0; k < 8; k++) hex += ("00000000" + (H[k] >>> 0).toString(16)).slice(-8);
+  return hex;
+}
+
+/** Public helper so callers can hash a file before offering it. */
+function hbSha256Bytes(bytes) {
+  return hbSha256RawBytes(bytes);
+}
+
+/* ----------------------------- the engine ---------------------------- */
 var HB_MAX_TEXT = 32 * 1024;
 var HB_STUN_URL_DEFAULT = "stun:stun.l.google.com:19302";
 
@@ -301,6 +397,22 @@ function createHumanBridge(options) {
   var closedReason = null;
   var messageSeq = 0;
   var handledTypes = [];
+
+  // --- file transfer state -------------------------------------------------
+  // outgoing: id -> { id, name, size, mime, sha, bytes, chunkIndex, totalChunks,
+  //                   sentBytes, startedAt, lastProgressAt, state }
+  // incoming: id -> { id, name, size, mime, expectedSha, parts, received, chunks,
+  //                   startedAt, lastProgressAt, state, cancelled }
+  var outgoing = {};
+  var incoming = {};
+  var fileSeq = 0;
+  var pumpTimer = null;
+  var hooks = {
+    onFileStarted: typeof opts.onFileStarted === "function" ? opts.onFileStarted : null,
+    onFileChunk: typeof opts.onFileChunk === "function" ? opts.onFileChunk : null,
+    onFileComplete: typeof opts.onFileComplete === "function" ? opts.onFileComplete : null,
+    readFile: typeof opts.readFile === "function" ? opts.readFile : null,
+  };
 
   function emit(type, payload) {
     try {
@@ -383,6 +495,13 @@ function createHumanBridge(options) {
   }
 
   function hardClose(reason) {
+    if (pumpTimer) { clearTimeoutFn(pumpTimer); pumpTimer = null; }
+    // Any transfer still in flight dies with the channel; say so rather than
+    // leaving a progress row frozen at 40%.
+    for (var oid in outgoing) { var o = outgoing[oid]; if (o.state !== "done" && o.state !== "cancelled") { o.state = "failed"; o.error = "session closed"; emitTransfer(o); } }
+    for (var iid in incoming) { var i = incoming[iid]; if (i.state !== "done" && i.state !== "rejected") { i.state = "failed"; i.error = "session closed"; emitTransfer(i); } }
+    outgoing = {};
+    incoming = {};
     clearConnectTimer();
     if (gatherTimer) {
       clearTimeoutFn(gatherTimer);
@@ -438,7 +557,7 @@ function createHumanBridge(options) {
     if (typeof data === "string") {
       try { parsed = JSON.parse(data); } catch (e) { parsed = null; }
     } else {
-      log("warn", "Ignored a binary frame; Stage 1 carries text only");
+      handleBinary(data);
       return;
     }
     if (!parsed || typeof parsed !== "object") {
@@ -481,7 +600,190 @@ function createHumanBridge(options) {
       });
       return;
     }
+    if (parsed.t === "file-offer") {
+      var offerId = String(parsed.id || "");
+      var offerName = String(parsed.name || "file");
+      var offerSize = typeof parsed.size === "number" ? parsed.size : -1;
+      if (!offerId) { log("warn", "Ignored a file offer with no id"); return; }
+      if (offerSize < 0 || offerSize > HB_FILE_MAX) {
+        try { channel.send(JSON.stringify({ t: "file-reject", v: HB_CODE_VERSION, id: offerId, reason: "size not acceptable" })); } catch (e) {}
+        log("warn", "Rejected an oversized file offer");
+        return;
+      }
+      if (/[\\/\u0000]/.test(offerName) || offerName === "." || offerName === "..") {
+        try { channel.send(JSON.stringify({ t: "file-reject", v: HB_CODE_VERSION, id: offerId, reason: "invalid name" })); } catch (e) {}
+        log("warn", "Rejected a file offer with a path in its name");
+        return;
+      }
+      incoming[offerId] = {
+        id: offerId,
+        direction: "in",
+        name: offerName,
+        size: offerSize,
+        mime: String(parsed.mime || "application/octet-stream"),
+        expectedSha: String(parsed.sha || "").toLowerCase(),
+        chunks: typeof parsed.chunks === "number" ? parsed.chunks : 0,
+        parts: [],
+        received: 0,
+        startedAt: now(),
+        state: "waiting-accept",
+      };
+      handledTypes.push("file-offer");
+      emitTransfer(incoming[offerId]);
+      log("info", "incoming file '" + offerName + "' (" + hbFormatBytes(offerSize) + ") awaiting accept");
+      emit("file-offer", { id: offerId, name: offerName, size: offerSize, mime: incoming[offerId].mime });
+      return;
+    }
+    if (parsed.t === "file-accept") {
+      var at = outgoing[String(parsed.id || "")];
+      if (!at) return;
+      at.state = "sending";
+      at.startedAt = now();
+      emitTransfer(at);
+      pumpOutgoing(at);
+      startPump();
+      return;
+    }
+    if (parsed.t === "file-reject") {
+      var rt = outgoing[String(parsed.id || "")];
+      if (!rt) return;
+      rt.state = "rejected";
+      rt.error = String(parsed.reason || "declined by peer");
+      emitTransfer(rt);
+      log("warn", "peer rejected '" + rt.name + "': " + rt.error);
+      return;
+    }
+    if (parsed.t === "file-cancel") {
+      var ct = outgoing[String(parsed.id || "")] || incoming[String(parsed.id || "")];
+      if (!ct) return;
+      ct.state = "cancelled";
+      ct.cancelled = true;
+      ct.error = String(parsed.reason || "cancelled by peer");
+      emitTransfer(ct);
+      log("warn", "peer cancelled '" + ct.name + "'");
+      // Keep the incoming record until its chunks stop arriving, but mark it so
+      // finishIncoming() can never report a success for a cancelled transfer.
+      delete outgoing[ct.id];
+      return;
+    }
+    if (parsed.t === "file-done") {
+      var dt = incoming[String(parsed.id || "")];
+      if (!dt) return;
+      finishIncoming(dt);
+      return;
+    }
+    if (parsed.t === "file-ack") {
+      var kt = outgoing[String(parsed.id || "")];
+      if (!kt) return;
+      if (parsed.ok === true) {
+        kt.state = "done";
+        kt.sentBytes = kt.size;
+        emitTransfer(kt);
+        log("info", "'" + kt.name + "' delivered and verified by peer");
+        emit("file-complete", { id: kt.id, direction: "out", name: kt.name, size: kt.size, ok: true });
+        delete outgoing[kt.id];
+      } else {
+        failTransfer(kt, "peer reported a hash mismatch");
+        delete outgoing[kt.id];
+      }
+      return;
+    }
     log("warn", "Ignored unknown frame type '" + String(parsed.t || "") + "'");
+  }
+
+  /** Binary frames carry file chunks only. */
+  function handleBinary(data) {
+    var buf = null;
+    try {
+      buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer || data);
+    } catch (e) {
+      log("warn", "Ignored an unreadable binary frame");
+      return;
+    }
+    if (buf.length < 6 || buf[0] !== HB_BIN_TYPE_FILE_CHUNK) {
+      log("warn", "Ignored an unknown binary frame");
+      return;
+    }
+    var idLen = buf[1];
+    if (idLen <= 0 || buf.length < 2 + idLen + 4) {
+      log("warn", "Ignored a truncated file chunk");
+      return;
+    }
+    var idStr = "";
+    for (var i = 0; i < idLen; i++) idStr += String.fromCharCode(buf[2 + i]);
+    var o = 2 + idLen;
+    var chunkIndex = ((buf[o] << 24) | (buf[o + 1] << 16) | (buf[o + 2] << 8) | buf[o + 3]) >>> 0;
+    var payload = buf.subarray(o + 4);
+
+    // Route by id: bytes can never land in a different transfer's file.
+    var target = incoming[idStr];
+    if (!target) {
+      log("warn", "Dropped a file chunk for unknown transfer '" + idStr + "'");
+      return;
+    }
+    if (target.cancelled || target.state === "cancelled" || target.state === "failed") return;
+    if (target.state !== "receiving" && target.state !== "receiving-complete") return;
+    if (chunkIndex >= target.chunks && target.chunks > 0) {
+      log("warn", "Dropped a chunk beyond the declared count for '" + target.name + "'");
+      return;
+    }
+    if (target.parts[chunkIndex]) return; // duplicate, ignore
+    target.parts[chunkIndex] = payload;
+    target.received += payload.length;
+    target.lastProgressAt = now();
+    target.lastBytes = target.received;
+    if (target.received > target.size) {
+      failTransfer(target, "peer sent more bytes than declared");
+      return;
+    }
+    emitTransfer(target);
+    if (target.state === "receiving") {
+      var haveAll = true;
+      for (var c = 0; c < target.chunks; c++) if (!target.parts[c]) { haveAll = false; break; }
+      if (haveAll) target.state = "receiving-complete";
+    }
+  }
+
+  function finishIncoming(t) {
+    if (!t) return;
+    if (t.cancelled || t.state === "cancelled") {
+      // A cancel raced the remaining chunks. Never emit success for it.
+      delete incoming[t.id];
+      return;
+    }
+    var total = 0;
+    for (var i = 0; i < t.parts.length; i++) if (t.parts[i]) total += t.parts[i].length;
+    if (total !== t.size) {
+      t.state = "failed";
+      t.error = "incomplete transfer (" + hbFormatBytes(total) + " of " + hbFormatBytes(t.size) + ")";
+      emitTransfer(t);
+      try { channel.send(JSON.stringify({ t: "file-ack", v: HB_CODE_VERSION, id: t.id, ok: false })); } catch (e) {}
+      return;
+    }
+    var joined = new Uint8Array(t.size);
+    var at = 0;
+    for (var j = 0; j < t.parts.length; j++) {
+      if (!t.parts[j]) continue;
+      joined.set(t.parts[j], at);
+      at += t.parts[j].length;
+    }
+    var actual = hbSha256RawBytes(joined);
+    var ok = !t.expectedSha || actual === t.expectedSha;
+    t.state = ok ? "done" : "failed";
+    t.received = t.size;
+    if (!ok) t.error = "integrity check failed";
+    emitTransfer(t);
+    try { channel.send(JSON.stringify({ t: "file-ack", v: HB_CODE_VERSION, id: t.id, sha: actual, ok: ok })); } catch (e) {}
+    if (ok) {
+      log("info", "received '" + t.name + "' (" + hbFormatBytes(t.size) + "), sha-256 verified");
+      emit("file-complete", {
+        id: t.id, direction: "in", name: t.name, size: t.size, ok: true,
+        bytes: joined, mime: t.mime,
+      });
+    } else {
+      log("error", "integrity check FAILED for incoming file '" + t.name + "'");
+      emit("file-complete", { id: t.id, direction: "in", name: t.name, size: t.size, ok: false });
+    }
   }
 
   /* --------------------------- gathering ---------------------------- */
@@ -738,12 +1040,251 @@ function createHumanBridge(options) {
     };
   }
 
+  /* -------------------------- file transfer API -------------------------- */
+
+  function transferSnapshot(id) {
+    var t = outgoing[id] || incoming[id];
+    if (!t) return null;
+    var elapsedMs = Math.max(1, now() - t.startedAt);
+    var moved = t.direction === "out" ? t.sentBytes : t.received;
+    return {
+      id: t.id,
+      direction: t.direction,
+      name: t.name,
+      size: t.size,
+      mime: t.mime || null,
+      bytes: moved,
+      percent: t.size > 0 ? Math.min(100, Math.round((moved / t.size) * 1000) / 10) : 0,
+      speed: Math.round(moved / (elapsedMs / 1000)),
+      etaMs: t.size > moved && moved > 0 ? Math.round((t.size - moved) / (moved / elapsedMs)) : null,
+      state: t.state,
+      error: t.error || null,
+    };
+  }
+
+  function emitTransfer(t) {
+    emit("transfer", transferSnapshot(t.id) || { id: t.id, state: t.state });
+  }
+
+  function failTransfer(t, reason) {
+    if (!t || t.state === "done" || t.state === "cancelled" || t.state === "failed") return;
+    t.state = "failed";
+    t.error = String(reason || "transfer failed");
+    emitTransfer(t);
+    log("error", "file '" + t.name + "' failed: " + t.error);
+  }
+
+  /**
+   * Offers a file. `source` is { name, size, mime, bytes } with bytes already in
+   * memory as a Uint8Array. Hash is computed locally before offering so the
+   * receiver can verify the reassembled bytes.
+   */
+  function offerFile(source) {
+    if (!channel || channel.readyState !== "open") throw new Error("Not connected - connect before sending a file.");
+    if (!source || typeof source !== "object") throw new Error("No file given.");
+    var bytes = source.bytes;
+    if (!bytes && source.path) {
+      if (!hooks.readFile) throw new Error("This host cannot read files from a path.");
+      bytes = hooks.readFile(source.path);
+    }
+    if (!bytes) throw new Error("File has no readable content.");
+    var size = bytes.length;
+    if (size <= 0) throw new Error("File is empty.");
+    if (size > HB_FILE_MAX) throw new Error("File is larger than the " + Math.round(HB_FILE_MAX / (1024 * 1024)) + " MB limit.");
+
+    var name = String(source.name || "file");
+    if (/[\\/\u0000]/.test(name) || name === "." || name === "..") throw new Error("Invalid file name.");
+
+    var id = "f" + String(++fileSeq);
+    var hash = hbSha256RawBytes(bytes);
+    var totalChunks = Math.ceil(size / HB_FILE_CHUNK);
+
+    var t = {
+      id: id,
+      direction: "out",
+      name: name,
+      size: size,
+      mime: String(source.mime || "application/octet-stream"),
+      sha: hash,
+      bytes: bytes,
+      chunkIndex: 0,
+      totalChunks: totalChunks,
+      sentBytes: 0,
+      startedAt: now(),
+      lastProgressAt: now(),
+      lastBytes: 0,
+      state: "waiting-accept",
+    };
+    outgoing[id] = t;
+
+    channel.send(JSON.stringify({
+      t: "file-offer", v: HB_CODE_VERSION, id: id, name: name, size: size,
+      mime: t.mime, sha: hash, chunks: totalChunks,
+    }));
+    emitTransfer(t);
+    log("info", "offered '" + name + "' (" + hbFormatBytes(size) + ", " + String(totalChunks) + " chunks)");
+    return transferSnapshot(id);
+  }
+
+  function acceptFile(id) {
+    var t = incoming[id];
+    if (!t) throw new Error("Unknown incoming transfer.");
+    if (t.state !== "waiting-accept") return transferSnapshot(id);
+    t.state = "receiving";
+    t.startedAt = now();
+    channel.send(JSON.stringify({ t: "file-accept", v: HB_CODE_VERSION, id: id }));
+    emitTransfer(t);
+    return transferSnapshot(id);
+  }
+
+  function rejectFile(id, reason) {
+    var t = incoming[id];
+    if (!t) return null;
+    t.state = "rejected";
+    try { channel.send(JSON.stringify({ t: "file-reject", v: HB_CODE_VERSION, id: id, reason: String(reason || "declined") })); } catch (e) {}
+    emitTransfer(t);
+    return transferSnapshot(id);
+  }
+
+  function cancelTransfer(id) {
+    var t = outgoing[id] || incoming[id];
+    if (!t) return null;
+    t.state = "cancelled";
+    t.cancelled = true;
+    try { channel.send(JSON.stringify({ t: "file-cancel", v: HB_CODE_VERSION, id: id, reason: "cancelled" })); } catch (e) {}
+    emitTransfer(t);
+    // Outgoing bytes stop immediately. Incoming stays on record (marked
+    // cancelled) so late chunks can be absorbed instead of resurrecting it.
+    delete outgoing[id];
+    return { id: id, cancelled: true };
+  }
+
+  /**
+   * Pushes chunks while the transport's send buffer is below the window.
+   * `channel.bufferedAmount` is the real backpressure signal: it is what the
+   * DataChannel has queued but not yet put on the wire. We stop feeding when it
+   * grows, and the pump timer resumes when it drains, so a slow link throttles
+   * itself instead of building an unbounded queue in memory.
+   */
+  function pumpOutgoing(t) {
+    if (!t || t.state !== "sending") return;
+    if (!channel || channel.readyState !== "open") { failTransfer(t, "connection closed"); return; }
+    var highWater = HB_FILE_CHUNK * HB_FILE_WINDOW;
+    while (t.chunkIndex < t.totalChunks) {
+      if (typeof channel.bufferedAmount === "number" && channel.bufferedAmount > highWater) break;
+      var start = t.chunkIndex * HB_FILE_CHUNK;
+      var end = Math.min(start + HB_FILE_CHUNK, t.size);
+      var slice = t.bytes.subarray ? t.bytes.subarray(start, end) : t.bytes.slice(start, end);
+      try {
+        channel.send(hbEncodeChunkFrame(t.id, t.chunkIndex, slice));
+      } catch (e) {
+        failTransfer(t, "send failed: " + (e && e.message ? e.message : String(e)));
+        return;
+      }
+      t.chunkIndex += 1;
+      t.sentBytes = Math.min(t.size, t.sentBytes + slice.length);
+      t.lastProgressAt = now();
+      t.lastBytes = t.sentBytes;
+      emitTransfer(t);
+    }
+    if (t.chunkIndex >= t.totalChunks && !t.doneSent) {
+      t.doneSent = true;
+      try { channel.send(JSON.stringify({ t: "file-done", v: HB_CODE_VERSION, id: t.id })); } catch (e) {}
+      // Do not declare success yet: the receiver verifies the hash and acks.
+      t.state = "verifying";
+      emitTransfer(t);
+    }
+  }
+
+  function hbEncodeChunkFrame(id, chunkIndex, payload) {
+    // [u8 type][u8 idLen][id bytes ascii][u32 chunkIndex][payload...]
+    // The transfer id is inside every chunk on purpose: with no id, two
+    // concurrent transfers could interleave and a byte would land in the wrong
+    // file. The id is a short ascii token ("f1"), so this costs a few bytes.
+    var idBytes = String(id);
+    var head = 2 + idBytes.length + 4;
+    var out = new Uint8Array(head + payload.length);
+    out[0] = HB_BIN_TYPE_FILE_CHUNK;
+    out[1] = idBytes.length & 0xff;
+    for (var i = 0; i < idBytes.length; i++) out[2 + i] = idBytes.charCodeAt(i) & 0xff;
+    var o = 2 + idBytes.length;
+    out[o] = (chunkIndex >>> 24) & 0xff;
+    out[o + 1] = (chunkIndex >>> 16) & 0xff;
+    out[o + 2] = (chunkIndex >>> 8) & 0xff;
+    out[o + 3] = chunkIndex & 0xff;
+    out.set(payload, head);
+    return out.buffer;
+  }
+
+  function hbFormatBytes(n) {
+    if (n < 1024) return String(n) + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+    return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  }
+
+  function startPump() {
+    if (pumpTimer) return;
+    pumpTimer = setTimeoutFn(function tick() {
+      pumpTimer = null;
+      sweepStalledTransfers();
+      var any = false;
+      for (var id in outgoing) {
+        var t = outgoing[id];
+        if (t.state === "sending") { any = true; pumpOutgoing(t); }
+      }
+      if (any) startPump();
+    }, 20);
+  }
+
+  /**
+   * Request timers. An offer that is never answered, and a transfer whose peer
+   * goes silent, must fail loudly instead of hanging at "waiting" forever.
+   */
+  var HB_FILE_WAIT_ACCEPT_MS = 60 * 1000;
+  var HB_FILE_STALL_MS = 45 * 1000;
+
+  function sweepStalledTransfers() {
+    var ts = now();
+    for (var id in outgoing) {
+      var o = outgoing[id];
+      if (o.state === "waiting-accept" && ts - o.startedAt > HB_FILE_WAIT_ACCEPT_MS) {
+        failTransfer(o, "peer did not accept the file");
+        delete outgoing[id];
+      } else if ((o.state === "sending" || o.state === "verifying") && ts - (o.lastProgressAt || o.startedAt) > HB_FILE_STALL_MS) {
+        failTransfer(o, "transfer stalled");
+        delete outgoing[id];
+      }
+    }
+    for (var id2 in incoming) {
+      var i = incoming[id2];
+      if (i.state === "receiving" && ts - (i.lastProgressAt || i.startedAt) > HB_FILE_STALL_MS) {
+        failTransfer(i, "transfer stalled");
+        delete incoming[id2];
+      }
+    }
+  }
+
   return {
     startOffer: startOffer,
     acceptOffer: acceptOffer,
     acceptAnswer: acceptAnswer,
     sendText: sendText,
+    offerFile: offerFile,
+    acceptFile: acceptFile,
+    rejectFile: rejectFile,
+    cancelTransfer: cancelTransfer,
+    transferSnapshot: transferSnapshot,
+    transfers: function () {
+      var out = [];
+      for (var id in outgoing) out.push(transferSnapshot(id));
+      for (var id2 in incoming) out.push(transferSnapshot(id2));
+      return out;
+    },
     close: close,
+    // Test-only: attach a prepared channel so the real receive/send paths run
+    // without a live peer connection. Not used by any shipped client.
+    __testWire: function (ch) { wireChannel(ch); },
     refreshStats: refreshStats,
     snapshot: snapshot,
     get state() { return state; },

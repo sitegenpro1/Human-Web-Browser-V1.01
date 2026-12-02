@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
+import { router } from "expo-router";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { FONT } from "@/components/human-bridge/bridgeStyles";
 import { useColors } from "@/hooks/useColors";
@@ -8,17 +9,20 @@ import { useColors } from "@/hooks/useColors";
 /**
  * Human Bridge sharing section.
  *
- * Phase 1 implements pairing only — text and file transfer are NOT implemented
- * end-to-end yet, so every control here is intentionally disabled and labelled
- * "coming soon". Nothing here initiates an unsupported operation or fakes
- * progress/data. The layout is structured so a future phase can enable real
- * send/receive controls and a transfer list without redesigning the section.
+ * Text and file transfer are implemented and run over the same end-to-end
+ * encrypted DataChannel as text (see app/bridge-text.tsx). This section is the
+ * entry point into that screen, so the overview page never has to host a second,
+ * divergent copy of the transfer UI.
  */
 export function HumanBridgeSharing() {
   const colors = useColors();
 
-  const items: { icon: React.ComponentProps<typeof Feather>["name"]; label: string; desc: string }[] = [
-    { icon: "file-text", label: "Send text to PC", desc: "Share snippets and links" },
+  const items: {
+    icon: React.ComponentProps<typeof Feather>["name"];
+    label: string;
+    desc: string;
+  }[] = [
+    { icon: "file-text", label: "Send text to PC", desc: "Snippets, links and notes" },
     { icon: "upload", label: "Send files to PC", desc: "Photos, documents and more" },
     { icon: "download", label: "Receive files from PC", desc: "Save PC files to this phone" },
   ];
@@ -27,48 +31,72 @@ export function HumanBridgeSharing() {
     <View>
       <View style={[styles.headRow]}>
         <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Sharing</Text>
-        <View style={[styles.soonPill, { backgroundColor: colors.warn + "22" }]}>
-          <Text style={[styles.soonText, { color: colors.warn }]}>Coming soon</Text>
+        <View style={[styles.livePill, { backgroundColor: colors.primary + "22" }]}>
+          <Text style={[styles.liveText, { color: colors.primary }]}>Live</Text>
         </View>
       </View>
 
-      <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open the secure sharing screen"
+        onPress={() => router.push("/bridge-text" as never)}
+        style={({ pressed }) => [
+          styles.group,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
         {items.map((item, i) => (
           <React.Fragment key={item.label}>
             <View style={styles.row}>
-              <View style={[styles.icon, { backgroundColor: colors.muted }]}>
-                <Feather name={item.icon} size={16} color={colors.mutedForeground} />
+              <View style={[styles.icon, { backgroundColor: colors.primary + "1f" }]}>
+                <Feather name={item.icon} size={16} color={colors.primary} />
               </View>
               <View style={styles.text}>
-                <Text style={[styles.label, { color: colors.mutedForeground }]}>{item.label}</Text>
+                <Text style={[styles.label, { color: colors.foreground }]}>{item.label}</Text>
                 <Text style={[styles.desc, { color: colors.mutedForeground }]}>{item.desc}</Text>
               </View>
-              <Feather name="lock" size={14} color={colors.mutedForeground} />
+              <Feather name="chevron-right" size={15} color={colors.mutedForeground} />
             </View>
             {i < items.length - 1 && <View style={[styles.sep, { backgroundColor: colors.border }]} />}
           </React.Fragment>
         ))}
-      </View>
+      </Pressable>
 
       <Text style={[styles.footnote, { color: colors.mutedForeground }]}>
-        Text and file transfer arrive in a future update. Pairing today securely links this phone to your PC so those
-        features work the moment they ship.
+        Transfers run directly between this phone and your PC over an encrypted channel, verified by
+        a fingerprint you can compare. Nothing passes through a server, and files are checked against
+        a SHA-256 hash before they are kept.
       </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8, marginLeft: 4 },
-  sectionLabel: { fontSize: 10, fontFamily: FONT.bold, textTransform: "uppercase", letterSpacing: 1.2 },
-  soonPill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10 },
-  soonText: { fontSize: 11, fontFamily: FONT.semibold },
-  group: { borderRadius: 16, borderWidth: 1, overflow: "hidden" },
-  row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, gap: 12 },
-  icon: { width: 38, height: 38, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  text: { flex: 1, gap: 2 },
-  label: { fontSize: 15, fontFamily: FONT.semibold },
-  desc: { fontSize: 12, fontFamily: FONT.regular },
-  sep: { height: 1, marginLeft: 66 },
-  footnote: { fontSize: 12, fontFamily: FONT.regular, lineHeight: 18, marginTop: 10, marginLeft: 4 },
+  headRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    letterSpacing: 1.2,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    fontFamily: FONT.semibold,
+  },
+  livePill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
+  liveText: { fontSize: 9, fontWeight: "800", letterSpacing: 0.7 },
+  group: { borderWidth: 1, borderRadius: 14, overflow: "hidden" },
+  row: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 12, gap: 11 },
+  icon: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  text: { flex: 1 },
+  label: { fontSize: 13, fontWeight: "600" },
+  desc: { fontSize: 11, marginTop: 2 },
+  sep: { height: StyleSheet.hairlineWidth, marginLeft: 55 },
+  footnote: { fontSize: 10.5, lineHeight: 15, marginTop: 10 },
 });

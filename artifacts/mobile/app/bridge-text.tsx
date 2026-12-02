@@ -22,7 +22,7 @@
 import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { Stack } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -40,6 +40,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import WebView, { WebViewMessageEvent } from "react-native-webview";
 
 import { BRIDGE_HTML, BRIDGE_HTML_SHA256 } from "@/components/bridge/HostHtml";
+import { SharingPanel } from "@/components/bridge/SharingPanel";
+import {
+  dropPayload,
+  initialTransferState,
+  transferReducer,
+  type IncomingPayload,
+} from "@/components/bridge/useTransfers";
 import { useColors } from "@/hooks/useColors";
 
 type Fingerprint = { algorithm: string; value: string };
@@ -152,6 +159,9 @@ export default function BridgeTextScreen() {
   const [draft, setDraft] = useState("");
   const [counts, setCounts] = useState({ sent: 0, received: 0 });
   const [notice, setNotice] = useState<string | null>(null);
+  const [transfers, dispatchTransfer] = useReducer(transferReducer, initialTransferState);
+  const transfersRef = useRef(transfers);
+  transfersRef.current = transfers;
 
   const webViewRef = useRef<WebView<{}> | null>(null);
   const pendingRef = useRef<Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>>(new Map());
@@ -243,6 +253,46 @@ export default function BridgeTextScreen() {
         } else if (next === "closed") {
           pushLog("warn", "disconnected \u00b7 " + String(event.reason || ""));
           setPending(false);
+        }
+        return;
+      }
+
+      if (type === "transfer" || type === "file-offer") {
+        // High frequency: the reducer merges by id, so a chunk burst does not
+        // grow the list, it just updates one row.
+        dispatchTransfer({ kind: "event", event });
+        return;
+      }
+
+      if (type === "file-complete") {
+        const id = String(event.id || "");
+        const isIncoming = event.direction === "in";
+        const ok = Boolean(event.ok);
+        let payload: IncomingPayload | null = null;
+
+        if (isIncoming && ok && typeof event.base64 === "string" && event.base64.length) {
+          payload = {
+            id,
+            name: String(event.name || "file"),
+            size: Number(event.size ?? 0),
+            mime: event.mime ? String(event.mime) : null,
+            base64: event.base64,
+          };
+        }
+
+        dispatchTransfer({ kind: "event", event, payload });
+
+        if (ok) {
+          pushLog(
+            "info",
+            (isIncoming ? "file received" : "file sent") +
+              " \u00b7 " + String(event.name || "") +
+              " \u00b7 " + humanBytes(Number(event.size ?? 0)) +
+              " \u00b7 integrity verified"
+          );
+        } else {
+          pushLog("error", "file transfer failed integrity \u00b7 " + String(event.name || ""));
+          setNotice("A file failed its integrity check and was not kept.");
         }
         return;
       }
@@ -476,6 +526,64 @@ export default function BridgeTextScreen() {
       showError(error);
     }
   }, [draft, sendCommand, showError]);
+
+  /* --------------------------- file transfer --------------------------- */
+
+  const offerFile = useCallback(
+    async (file: { name: string; mime: string; base64: string }) => {
+      const result = await sendCommand(
+        { c: "offer-file", name: file.name, mime: file.mime, base64: file.base64 },
+        // A large file has to cross the WebView bridge, so allow real time.
+        120000
+      );
+      return result;
+    },
+    [sendCommand]
+  );
+
+  const acceptFile = useCallback(
+    (id: string) => {
+      sendCommand({ c: "accept-file", id }, 10000).catch((error) => {
+        setNotice(error instanceof Error ? error.message : String(error));
+      });
+    },
+    [sendCommand]
+  );
+
+  const declineFile = useCallback(
+    (id: string) => {
+      sendCommand({ c: "reject-file", id, reason: "declined on the phone" }, 10000).catch(
+        (error) => {
+          setNotice(error instanceof Error ? error.message : String(error));
+        }
+      );
+    },
+    [sendCommand]
+  );
+
+  const cancelTransfer = useCallback(
+    (id: string) => {
+      sendCommand({ c: "cancel-transfer", id }, 10000).catch((error) => {
+        setNotice(error instanceof Error ? error.message : String(error));
+      });
+    },
+    [sendCommand]
+  );
+
+  const getPayload = useCallback(
+    (id: string) => transfersRef.current.payloads[id] ?? null,
+    []
+  );
+
+  /** After a successful write, the bytes no longer need to be held in memory. */
+  const payloadSaved = useCallback((id: string) => {
+    dispatchTransfer({ kind: "drop-payload", id });
+  }, []);
+
+  const notify = useCallback((tone: "info" | "warn" | "error", message: string) => {
+    pushLog(tone === "info" ? "info" : tone === "warn" ? "warn" : "error", message);
+    if (tone !== "info") setNotice(message);
+  }, [pushLog]);
 
   const refreshStats = useCallback(async () => {
     try {
@@ -819,7 +927,27 @@ export default function BridgeTextScreen() {
           </View>
 
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>3 · Messages</Text>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>3 · Files</Text>
+            <SharingPanel
+              connected={session === "open"}
+              rows={transfers.rows}
+              tint={colors.primary}
+              border={colors.border}
+              text={colors.foreground}
+              muted={colors.mutedForeground}
+              danger={colors.destructive}
+              onOfferFile={offerFile}
+              onAccept={acceptFile}
+              onDecline={declineFile}
+              onCancel={cancelTransfer}
+              getPayload={getPayload}
+              onPayloadSaved={payloadSaved}
+              onNotice={notify}
+            />
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>4 · Messages</Text>
             <ScrollView
               ref={chatRef}
               style={[styles.chatBox, { borderColor: colors.border, backgroundColor: colors.background }]}
