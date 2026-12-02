@@ -48,11 +48,75 @@ export type TrustedDevicesChangedEvent = {
   count: number;
 };
 
+/** Connection-level state for the live session (distinct from pairing state). */
+export type ConnectionEvent = {
+  status: "connected" | "disconnected";
+  host?: string;
+  reason?: string;
+  transient?: boolean;
+};
+
+/** A text message. `delivered` is true only after the frame was written to the socket. */
+export type TextEvent = {
+  text: string;
+  timestamp: number;
+  direction: "incoming" | "outgoing";
+  delivered?: boolean;
+};
+
+export type FileOfferEvent = {
+  id: number;
+  name: string;
+  size: number;
+  sha256: string;
+  remoteName: string;
+};
+
+export type TransferDirection = "incoming" | "outgoing";
+export type TransferStatus =
+  | "offered"
+  | "active"
+  | "completed"
+  | "failed"
+  | "rejected"
+  | "cancelled";
+
+export type TransferSnapshot = {
+  id: number;
+  name: string;
+  size: number;
+  transferred: number;
+  progress: number;
+  direction: TransferDirection;
+  status: TransferStatus;
+  error?: string | null;
+  updatedAt: number;
+};
+
+export type TransferCompleteEvent = {
+  transfer: TransferSnapshot;
+  ok: boolean;
+  code: number;
+  message: string;
+  finalPath?: string | null;
+  bytes: number;
+};
+
+export type IdleWarningEvent = {
+  seconds: number;
+};
+
 export type HumanBridgeEvents = {
   onState: (event: PairingStateEvent) => void;
   onApprovalRequired: (event: ApprovalRequiredEvent) => void;
   onError: (event: PairingErrorEvent) => void;
   onTrustedDevicesChanged: (event: TrustedDevicesChangedEvent) => void;
+  onConnection: (event: ConnectionEvent) => void;
+  onText: (event: TextEvent) => void;
+  onFileOffer: (event: FileOfferEvent) => void;
+  onTransfer: (event: TransferSnapshot) => void;
+  onTransferComplete: (event: TransferCompleteEvent) => void;
+  onIdleWarning: (event: IdleWarningEvent) => void;
 };
 
 declare class HumanBridgeClientNativeModule extends NativeModule<HumanBridgeEvents> {
@@ -64,6 +128,14 @@ declare class HumanBridgeClientNativeModule extends NativeModule<HumanBridgeEven
   getTrustedDevices(): TrustedDevice[];
   removeTrustedDevice(fingerprint: string): boolean;
   isPairingActive(): boolean;
+  /** Phase 2 live-session API. All throw if not connected. */
+  isConnected(): boolean;
+  sendText(text: string): void;
+  /** `source` is a local file path or a content:// URI. */
+  sendFile(source: string, displayName?: string): void;
+  acceptFile(id: number): void;
+  rejectFile(id: number): void;
+  cancelTransfer(id: number): void;
 }
 
 let nativeModule: HumanBridgeClientNativeModule | null = null;

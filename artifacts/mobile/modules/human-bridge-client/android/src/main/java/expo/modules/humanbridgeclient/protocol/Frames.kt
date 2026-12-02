@@ -18,11 +18,48 @@ object FrameType {
   const val CLIENT_APPROVED: Int = 0x06
   const val SESSION_ESTABLISHED: Int = 0x07
   const val TEXT: Int = 0x10
+  const val FILE_OFFER: Int = 0x11
+  const val FILE_ACCEPT: Int = 0x12
+  const val FILE_REJECT: Int = 0x13
+  const val FILE_DATA: Int = 0x14
+  const val FILE_ACK: Int = 0x15
+  const val FILE_COMPLETE: Int = 0x16
+  const val FILE_RESULT: Int = 0x17
+  const val CANCEL: Int = 0x18
+  const val EXTEND: Int = 0x20
   const val PING: Int = 0x21
   const val PONG: Int = 0x22
   const val ERROR: Int = 0x30
   const val BYE: Int = 0x31
 }
+
+/** Session/transfer limits. Mirrors the Windows `ProtocolLimits` exactly. */
+object Limits {
+  /** Envelope MAX_BODY = 1 MiB + 4096 (matches Windows `MaxFrameBytes`). */
+  const val MAX_FRAME_BYTES: Int = (1 shl 20) + 4096
+  const val MAX_TEXT_BYTES: Int = 64 * 1024
+
+  const val PAIRING_SECONDS: Long = 90L
+  const val IDLE_SECONDS: Int = 60
+  const val IDLE_WARN_SECONDS: Int = 15
+  const val MAX_SESSION_MINUTES: Int = 240
+  const val STALL_SECONDS: Int = 45
+
+  const val MAX_FILE_BYTES: Long = 2L * 1024 * 1024 * 1024
+  const val CHUNK_BYTES: Int = 512 * 1024
+  const val WINDOW_BYTES: Int = 8 * 1024 * 1024
+  const val ACK_THRESHOLD_BYTES: Long = 4L * 1024 * 1024
+  const val MAX_UNDECIDED_OFFERS: Int = 16
+
+  const val TEXT_RATE_COUNT: Int = 120
+  const val TEXT_RATE_WINDOW_SECONDS: Int = 10
+
+  /** Android allocates transfer ids `< PC_TRANSFER_ID_BASE`; PC allocates `>=`. */
+  const val PC_TRANSFER_ID_BASE: Long = 0x80000000L
+}
+
+/** Protocol violation carrying a wire error code (mirrors Windows `ProtocolException`). */
+class ProtocolException(val code: Int, message: String) : Exception(message)
 
 /** Capabilities advertised in PAIR_REQUEST. Phase 1 advertises Text only. */
 object Capability {

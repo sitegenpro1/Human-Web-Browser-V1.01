@@ -7,6 +7,7 @@ import { useRouter } from "expo-router";
 
 import { HumanBridgePairingFlow } from "@/components/human-bridge/HumanBridgePairingFlow";
 import { HumanBridgeQrScanner } from "@/components/human-bridge/HumanBridgeQrScanner";
+import { HumanBridgeSession } from "@/components/human-bridge/HumanBridgeSession";
 import { HumanBridgeSharing } from "@/components/human-bridge/HumanBridgeSharing";
 import { HumanBridgeTrustedDevices } from "@/components/human-bridge/HumanBridgeTrustedDevices";
 import { FONT, mono, shortFingerprint } from "@/components/human-bridge/bridgeStyles";
@@ -18,7 +19,7 @@ import {
 } from "@/modules/human-bridge-client";
 import { useColors } from "@/hooks/useColors";
 
-type Phase = "overview" | "scanning" | "pairing";
+type Phase = "overview" | "scanning" | "pairing" | "session";
 
 /**
  * Human Bridge overview (Phase 1: secure pairing only — no live transfer).
@@ -67,6 +68,7 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
   const [host, setHost] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<number | null>(null);
   const [paired, setPaired] = useState(false);
+  const [connectedHost, setConnectedHost] = useState<string | null>(null);
   const pairingStarted = useRef(false);
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
@@ -145,6 +147,21 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
     refreshTrusted();
   });
 
+  // On a successful session establishment, move to the live-session UI.
+  useEventListener(native, "onConnection", (event: { status: string; host?: string }) => {
+    if (event.status === "connected") {
+      setConnectedHost(event.host ?? host ?? "PC");
+      setPhase("session");
+    }
+  });
+
+  const endSession = useCallback(() => {
+    native.disconnect();
+    setConnectedHost(null);
+    setPhase("overview");
+    refreshTrusted();
+  }, [native, refreshTrusted]);
+
   if (phase === "scanning") {
     return (
       <View style={styles.flex}>
@@ -180,6 +197,23 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
             setErrorCode(null);
             setMessage(null);
             setPhase("scanning");
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (phase === "session" && connectedHost) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background, paddingTop: topPad + 8 }]}>
+        <Header colors={colors} onBack={endSession} />
+        <HumanBridgeSession
+          native={native}
+          host={connectedHost}
+          onDisconnected={() => {
+            setConnectedHost(null);
+            setPhase("overview");
+            refreshTrusted();
           }}
         />
       </View>

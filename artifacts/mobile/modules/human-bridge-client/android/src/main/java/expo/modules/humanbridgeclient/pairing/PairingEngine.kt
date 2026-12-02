@@ -32,6 +32,7 @@ class PairingEngine(
   private val signer: (payload: ByteArray) -> ByteArray,
   private val publicKeySpki: () -> ByteArray,
   private val random: SecureRandom = SecureRandom(),
+  private val keepAliveOnSuccess: Boolean = false,
 ) {
 
   enum class State {
@@ -71,7 +72,15 @@ class PairingEngine(
    *
    * @param pairingTimeoutSec the QR `exp`-bounded window, clamped 60–120.
    */
-  data class PairingResult(val session: Frame.SessionParams, val qr: QrPayload)
+  data class PairingResult(val session: Frame.SessionParams, val qr: QrPayload, val transport: Transport?)
+
+  /**
+   * When true, the transport is NOT closed after SESSION_ESTABLISHED; it is returned in
+   * [PairingResult.transport] for the caller to adopt as a live [BridgeSession]. Phase 1
+   * behaviour (close immediately) is preserved when false.
+   */
+  private val keepAlive: Boolean = keepAliveOnSuccess
+  private var keptOpen = false
 
   @Synchronized
   fun runPairing(
@@ -111,8 +120,8 @@ class PairingEngine(
       val spki = publicKeySpki()
       val deviceFingerprint = BridgeCrypto.fingerprint(spki)
 
-      // Phase 1 advertises Text only; Files arrives in a later phase.
-      val capabilities = Capability.TEXT
+      // Phase 2 advertises Text and Files.
+      val capabilities = Capability.TEXT or Capability.FILES
       val request = Frame.pairRequest(
         version = QrParser.PROTOCOL_VERSION,
         sessionId = qr.sessionId,
@@ -195,10 +204,15 @@ class PairingEngine(
         FrameType.SESSION_ESTABLISHED -> {
           val session = Frame.readSessionEstablished(p3)
           setState(listener, State.CONNECTED)
+          if (keepAlive) {
+            // Phase 2: hand the live transport to the session; do NOT close it here.
+            keptOpen = true
+            return PairingResult(session, qr, transport)
+          }
           // Phase 1: no session consumer. Close now so no socket/FD leaks.
           closeTransport()
           setState(listener, State.CLOSED)
-          return PairingResult(session, qr)
+          return PairingResult(session, qr, null)
         }
         FrameType.ERROR -> {
           val (code, message) = Frame.readError(p3)
@@ -212,8 +226,9 @@ class PairingEngine(
       return fail(listener, null, "pairing failed")
     } finally {
       approvalGate.set(null)
-      // Guarantee no socket/FD leak on any path.
-      closeTransport()
+      // Guarantee no socket/FD leak on any path — unless we deliberately kept it open to
+      // hand off to a live session (Phase 2 keep-alive).
+      if (!keptOpen) closeTransport()
     }
   }
 

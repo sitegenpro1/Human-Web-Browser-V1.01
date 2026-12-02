@@ -1,0 +1,673 @@
+package expo.modules.humanbridgeclient.session
+
+import expo.modules.humanbridgeclient.protocol.ErrorCode
+import expo.modules.humanbridgeclient.protocol.WireFrame
+import expo.modules.humanbridgeclient.protocol.Frame.SessionParams
+import expo.modules.humanbridgeclient.protocol.FrameType
+import expo.modules.humanbridgeclient.protocol.Limits
+import expo.modules.humanbridgeclient.protocol.ProtocolException
+import expo.modules.humanbridgeclient.protocol.SessionMessages
+import expo.modules.humanbridgeclient.util.FileNameSanitizer
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+
+enum class TransferDirection { INCOMING, OUTGOING }
+
+enum class TransferStatus { OFFERED, ACTIVE, COMPLETED, FAILED, REJECTED, CANCELLED }
+
+data class TransferSnapshot(
+  val id: Long,
+  val name: String,
+  val size: Long,
+  val transferred: Long,
+  val direction: TransferDirection,
+  val status: TransferStatus,
+  val error: String?,
+  val updatedAt: Long,
+) {
+  val progress: Double
+    get() = if (size <= 0) {
+      if (status == TransferStatus.COMPLETED) 1.0 else 0.0
+    } else {
+      (transferred.toDouble() / size).coerceIn(0.0, 1.0)
+    }
+}
+
+data class FileOfferInfo(
+  val id: Long,
+  val name: String,
+  val size: Long,
+  val sha256Hex: String,
+  val remoteName: String,
+)
+
+data class TransferResult(
+  val ok: Boolean,
+  val code: Int,
+  val message: String,
+  val finalPath: String?,
+  val bytes: Long,
+) {
+  companion object {
+    fun success(path: String?, bytes: Long) = TransferResult(true, 0, "complete", path, bytes)
+    fun fail(code: Int, message: String) = TransferResult(false, code, message, null, 0)
+    fun cancelled() = TransferResult(false, ErrorCode.PROTOCOL_VIOLATION, "cancelled", null, 0)
+  }
+}
+
+/**
+ * Bidirectional transfer engine mirroring the PC implementation: FILE_DATA chunks up to
+ * the negotiated window, ACKs every 4 MiB, SHA-256 verification, and `.partial` rename on
+ * success. Blocking implementation running on caller-provided worker threads (no coroutines).
+ *
+ * Thread-safety: all shared state is guarded by [lock]. [send] must be safe to call from
+ * any thread (the session serializes writes internally).
+ */
+class TransferManager(
+  private val send: (WireFrame) -> Unit,
+  private val params: SessionParams,
+  private val downloadDirectory: File,
+  private val isPc: Boolean,
+  private val remoteName: String,
+) {
+  interface Listener {
+    fun onUpdate(snapshot: TransferSnapshot)
+    fun onOffer(offer: FileOfferInfo)
+    fun onComplete(snapshot: TransferSnapshot, result: TransferResult)
+  }
+
+  var listener: Listener? = null
+
+  private class OutgoingTx(
+    val id: Long,
+    val name: String,
+    val size: Long,
+    val sha: ByteArray,
+    val open: () -> InputStream,
+  ) {
+    val decision = CompletableFuture<Boolean>()
+    val completion = CompletableFuture<TransferResult>()
+    val ackSignal = Semaphore(0)
+    @Volatile var sent = 0L
+    var acked = 0L
+    var lastProgress = System.currentTimeMillis()
+    var status = TransferStatus.OFFERED
+    var error: String? = null
+    var rejectCode = ErrorCode.BUSY
+    @Volatile var cancelled = false
+  }
+
+  private class IncomingTx(
+    val id: Long,
+    val name: String,
+    val size: Long,
+    val sha: ByteArray,
+    val partial: File,
+    val finalFile: File,
+  ) {
+    var stream: BufferedOutputStream? = null
+    var received = 0L
+    var lastAck = 0L
+    var nextIndex = 0L
+    var status = TransferStatus.OFFERED
+    var error: String? = null
+    var lastProgress = System.currentTimeMillis()
+    val offeredAt = System.currentTimeMillis()
+  }
+
+  private val lock = Any()
+  private val outgoing = HashMap<Long, OutgoingTx>()
+  private val incoming = HashMap<Long, IncomingTx>()
+  private var undecided = 0
+  private var nextOutgoing: Long = if (isPc) Limits.PC_TRANSFER_ID_BASE else 1L
+
+  fun snapshot(): List<TransferSnapshot> = synchronized(lock) {
+    outgoing.values.map(::makeSnapshot) + incoming.values.map(::makeSnapshot)
+  }
+
+  val hasActiveTransfers: Boolean
+    get() = synchronized(lock) {
+      outgoing.values.any { it.status == TransferStatus.ACTIVE } ||
+        incoming.values.any { it.status == TransferStatus.ACTIVE }
+    }
+
+  /** Blocking. Sends a file, streaming chunks subject to the window; returns the final result. */
+  fun sendFile(name: String, size: Long, open: () -> InputStream): TransferResult {
+    if (size > params.maxFileBytes) {
+      throw ProtocolException(ErrorCode.SIZE_EXCEEDED, "File exceeds the maximum file size.")
+    }
+    val sanitized = FileNameSanitizer.sanitize(name)
+    val sha = open().use { input -> digest(input) }
+
+    val tx = OutgoingTx(acquireOutgoingId(), sanitized, size, sha, open)
+    synchronized(lock) { outgoing[tx.id] = tx }
+    raiseUpdate(tx)
+
+    var result = TransferResult.cancelled()
+    try {
+      send(WireFrame(FrameType.FILE_OFFER, SessionMessages.fileOffer(tx.id, tx.name, tx.size, tx.sha)))
+
+      val accepted = try {
+        tx.decision.get(90, TimeUnit.SECONDS)
+      } catch (e: java.util.concurrent.TimeoutException) {
+        throw ProtocolException(ErrorCode.APPROVAL_TIMEOUT, "No response to file offer.")
+      }
+      if (!accepted) {
+        result = TransferResult.fail(tx.rejectCode, "rejected")
+        setOutgoingStatus(tx, TransferStatus.REJECTED, "rejected")
+        return result
+      }
+
+      setOutgoingStatus(tx, TransferStatus.ACTIVE, null)
+
+      open().use { input ->
+        val buffer = ByteArray(params.chunkBytes)
+        var index = 0L
+        var sent = 0L
+        while (sent < size) {
+          waitForWindow(tx)
+          if (tx.cancelled) throw CancellationException("cancelled")
+          val want = minOf(buffer.size.toLong(), size - sent).toInt()
+          val read = input.read(buffer, 0, want)
+          if (read <= 0) throw IOException("File ended before the expected size.")
+          send(WireFrame(FrameType.FILE_DATA, SessionMessages.fileData(tx.id, index, buffer, 0, read)))
+          index++
+          sent += read
+          synchronized(lock) {
+            tx.sent = sent
+            if (sent < size) tx.lastProgress = System.currentTimeMillis()
+          }
+          raiseUpdate(tx)
+        }
+      }
+
+      send(WireFrame(FrameType.FILE_COMPLETE, SessionMessages.u32(FrameType.FILE_COMPLETE, tx.id)))
+      synchronized(lock) { tx.lastProgress = System.currentTimeMillis() }
+
+      result = try {
+        tx.completion.get(120, TimeUnit.SECONDS)
+      } catch (e: java.util.concurrent.TimeoutException) {
+        TransferResult.fail(ErrorCode.INTERNAL_ERROR, "Transfer result timed out.")
+      }
+      setOutgoingStatus(
+        tx,
+        if (result.ok) TransferStatus.COMPLETED else TransferStatus.FAILED,
+        if (result.ok) null else result.message,
+      )
+      return result
+    } catch (e: CancellationException) {
+      result = TransferResult.cancelled()
+      setOutgoingStatus(tx, TransferStatus.CANCELLED, "cancelled")
+      return result
+    } catch (e: ProtocolException) {
+      result = TransferResult.fail(e.code, e.message ?: "failed")
+      setOutgoingStatus(tx, TransferStatus.FAILED, result.message)
+      return result
+    } catch (e: Exception) {
+      result = TransferResult.fail(ErrorCode.INTERNAL_ERROR, e.message ?: "failed")
+      setOutgoingStatus(tx, TransferStatus.FAILED, result.message)
+      return result
+    } finally {
+      synchronized(lock) { outgoing.remove(tx.id) }
+      raiseComplete(tx, result)
+    }
+  }
+
+  fun acceptIncoming(id: Long): Boolean {
+    val tx: IncomingTx
+    synchronized(lock) {
+      val candidate = incoming[id] ?: return false
+      if (candidate.status != TransferStatus.OFFERED) return false
+      candidate.status = TransferStatus.ACTIVE
+      if (undecided > 0) undecided--
+      tx = candidate
+    }
+    return try {
+      downloadDirectory.mkdirs()
+      val stream = BufferedOutputStream(FileOutputStream(tx.partial), 64 * 1024)
+      synchronized(lock) {
+        tx.stream = stream
+        tx.lastProgress = System.currentTimeMillis()
+      }
+      send(WireFrame(FrameType.FILE_ACCEPT, SessionMessages.u32(FrameType.FILE_ACCEPT, id)))
+      raiseUpdate(tx)
+      true
+    } catch (e: Exception) {
+      synchronized(lock) {
+        tx.status = TransferStatus.FAILED
+        tx.error = e.message
+        incoming.remove(id)
+      }
+      safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(id, ErrorCode.INTERNAL_ERROR)))
+      raiseUpdate(tx)
+      raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, e.message ?: "failed"))
+      false
+    }
+  }
+
+  fun rejectIncoming(id: Long, code: Int = ErrorCode.PROTOCOL_VIOLATION) {
+    val tx: IncomingTx
+    synchronized(lock) {
+      val candidate = incoming[id] ?: return
+      if (candidate.status != TransferStatus.OFFERED) return
+      candidate.status = TransferStatus.REJECTED
+      candidate.error = "rejected"
+      if (undecided > 0) undecided--
+      incoming.remove(id)
+      tx = candidate
+    }
+    safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(id, code)))
+    raiseUpdate(tx)
+    raiseComplete(tx, TransferResult.fail(code, "rejected"))
+  }
+
+  fun cancelTransfer(id: Long, reason: String) {
+    var outgoingTx: OutgoingTx? = null
+    var incomingTx: IncomingTx? = null
+    synchronized(lock) {
+      outgoingTx = outgoing[id]
+      incomingTx = incoming[id]
+      val entry = incomingTx
+      if (entry != null) {
+        if (entry.status == TransferStatus.OFFERED && undecided > 0) undecided--
+        entry.status = TransferStatus.CANCELLED
+        entry.error = reason
+        incoming.remove(id)
+      }
+    }
+    outgoingTx?.let {
+      it.cancelled = true
+      it.completion.complete(TransferResult.cancelled())
+    }
+    incomingTx?.let {
+      val stream = synchronized(lock) {
+        val s = it.stream
+        it.stream = null
+        s
+      }
+      runCatching { stream?.close() }
+      it.partial.delete()
+      raiseUpdate(it)
+      raiseComplete(it, TransferResult.cancelled())
+    }
+    safeSend(WireFrame(FrameType.CANCEL, SessionMessages.cancel(id, reason)))
+  }
+
+  fun handleFrame(frame: WireFrame) {
+    when (frame.type) {
+      FrameType.FILE_OFFER -> handleOffer(frame)
+      FrameType.FILE_ACCEPT -> handleAccept(frame)
+      FrameType.FILE_REJECT -> handleReject(frame)
+      FrameType.FILE_DATA -> handleData(frame)
+      FrameType.FILE_ACK -> handleAck(frame)
+      FrameType.FILE_COMPLETE -> handleComplete(frame)
+      FrameType.FILE_RESULT -> handleResult(frame)
+      FrameType.CANCEL -> handleCancel(frame)
+    }
+  }
+
+  fun checkStall(nowMillis: Long) {
+    val stalledOutgoing = ArrayList<OutgoingTx>()
+    val stalledIncoming = ArrayList<IncomingTx>()
+    synchronized(lock) {
+      for (tx in outgoing.values) {
+        if (tx.status == TransferStatus.ACTIVE && nowMillis - tx.lastProgress > Limits.STALL_SECONDS * 1000L) {
+          stalledOutgoing.add(tx)
+        }
+      }
+      for (tx in incoming.values) {
+        if (tx.status == TransferStatus.ACTIVE && nowMillis - tx.lastProgress > Limits.STALL_SECONDS * 1000L) {
+          stalledIncoming.add(tx)
+        }
+      }
+    }
+    for (tx in stalledOutgoing) {
+      tx.cancelled = true
+      safeSend(WireFrame(FrameType.CANCEL, SessionMessages.cancel(tx.id, "stalled")))
+    }
+    for (tx in stalledIncoming) {
+      var claimed = false
+      val stream = synchronized(lock) {
+        if (incoming.remove(tx.id) != null) {
+          claimed = true
+          tx.status = TransferStatus.FAILED
+          tx.error = "stalled"
+          val s = tx.stream
+          tx.stream = null
+          s
+        } else {
+          null
+        }
+      }
+      if (!claimed) continue
+      runCatching { stream?.close() }
+      tx.partial.delete()
+      safeSend(WireFrame(FrameType.CANCEL, SessionMessages.cancel(tx.id, "stalled")))
+      raiseUpdate(tx)
+      raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, "Transfer stalled."))
+    }
+  }
+
+  private fun handleOffer(frame: WireFrame) {
+    val offer = SessionMessages.parseFileOffer(frame.payload)
+    validateIncomingId(offer.transferId)
+
+    var tx: IncomingTx? = null
+    var rejectCode = 0
+    synchronized(lock) {
+      if (outgoing.containsKey(offer.transferId) || incoming.containsKey(offer.transferId)) {
+        throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Duplicate transfer id.")
+      }
+      rejectCode = when {
+        offer.size > params.maxFileBytes -> ErrorCode.SIZE_EXCEEDED
+        undecided >= Limits.MAX_UNDECIDED_OFFERS -> ErrorCode.BUSY
+        else -> 0
+      }
+      if (rejectCode == 0) {
+        val name = try {
+          FileNameSanitizer.sanitize(offer.name)
+        } catch (e: ProtocolException) {
+          rejectCode = ErrorCode.INVALID_FILE_NAME
+          ""
+        }
+        if (rejectCode == 0) {
+          downloadDirectory.mkdirs()
+          val finalFile = FileNameSanitizer.uniqueFile(downloadDirectory, name)
+          val entry = IncomingTx(
+            id = offer.transferId,
+            name = name,
+            size = offer.size,
+            sha = offer.sha256,
+            partial = File(finalFile.path + ".partial"),
+            finalFile = finalFile,
+          )
+          incoming[entry.id] = entry
+          undecided++
+          tx = entry
+        }
+      }
+    }
+
+    val entry = tx
+    if (entry == null) {
+      safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(offer.transferId, rejectCode)))
+      return
+    }
+    raiseUpdate(entry)
+    listener?.onOffer(
+      FileOfferInfo(entry.id, entry.name, entry.size, expo.modules.humanbridgeclient.protocol.Hex.encode(entry.sha), remoteName),
+    )
+  }
+
+  private fun handleAccept(frame: WireFrame) {
+    val id = SessionMessages.parseU32(frame.payload)
+    val tx: OutgoingTx
+    synchronized(lock) {
+      tx = outgoing[id] ?: return
+      tx.status = TransferStatus.ACTIVE
+    }
+    tx.decision.complete(true)
+    raiseUpdate(tx)
+  }
+
+  private fun handleReject(frame: WireFrame) {
+    val (id, code) = SessionMessages.parseFileReject(frame.payload)
+    val tx = synchronized(lock) { outgoing[id] } ?: return
+    tx.rejectCode = code
+    tx.decision.complete(false)
+  }
+
+  private fun handleData(frame: WireFrame) {
+    val (id, index, data) = SessionMessages.parseFileData(frame.payload, params.chunkBytes)
+    val tx: IncomingTx
+    synchronized(lock) {
+      tx = incoming[id] ?: return
+      if (tx.status != TransferStatus.ACTIVE || tx.stream == null) return
+      if (index != tx.nextIndex) {
+        throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Out-of-order file data.")
+      }
+      if (tx.received + data.size > tx.size) {
+        throw ProtocolException(ErrorCode.SIZE_EXCEEDED, "Received more bytes than offered.")
+      }
+    }
+
+    tx.stream?.write(data)
+
+    var sendAck = false
+    synchronized(lock) {
+      tx.received += data.size
+      tx.nextIndex++
+      tx.lastProgress = System.currentTimeMillis()
+      sendAck = tx.received - tx.lastAck >= Limits.ACK_THRESHOLD_BYTES || tx.received == tx.size
+      if (sendAck) tx.lastAck = tx.received
+    }
+    if (sendAck) send(WireFrame(FrameType.FILE_ACK, SessionMessages.fileAck(id, tx.received)))
+    raiseUpdate(tx)
+  }
+
+  private fun handleAck(frame: WireFrame) {
+    val (id, received) = SessionMessages.parseFileAck(frame.payload)
+    val tx = synchronized(lock) {
+      val entry = outgoing[id] ?: return
+      if (received > entry.size) {
+        throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "ACK exceeds file size.")
+      }
+      if (received > entry.acked) entry.acked = received
+      entry.lastProgress = System.currentTimeMillis()
+      entry
+    }
+    tx.ackSignal.release()
+    raiseUpdate(tx)
+  }
+
+  private fun handleComplete(frame: WireFrame) {
+    val id = SessionMessages.parseU32(frame.payload)
+    val tx: IncomingTx
+    val stream: BufferedOutputStream?
+    synchronized(lock) {
+      tx = incoming[id] ?: return
+      if (tx.status != TransferStatus.ACTIVE) return
+      stream = tx.stream
+      tx.stream = null
+      if (tx.received != tx.size) {
+        tx.status = TransferStatus.FAILED
+        tx.error = "size mismatch"
+        incoming.remove(id)
+      }
+    }
+
+    runCatching { stream?.close() }
+
+    if (tx.status == TransferStatus.FAILED) {
+      tx.partial.delete()
+      safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.SIZE_EXCEEDED, "size mismatch")))
+      raiseUpdate(tx)
+      raiseComplete(tx, TransferResult.fail(ErrorCode.SIZE_EXCEEDED, "size mismatch"))
+      return
+    }
+
+    val actual = tx.partial.inputStream().use { digest(it) }
+    if (!MessageDigest.isEqual(actual, tx.sha)) {
+      tx.partial.delete()
+      synchronized(lock) {
+        tx.status = TransferStatus.FAILED
+        tx.error = "hash mismatch"
+        incoming.remove(id)
+      }
+      safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.HASH_MISMATCH, "hash mismatch")))
+      raiseUpdate(tx)
+      raiseComplete(tx, TransferResult.fail(ErrorCode.HASH_MISMATCH, "hash mismatch"))
+      return
+    }
+
+    val finalPath = FileNameSanitizer.uniqueFile(downloadDirectory, tx.name)
+    if (!tx.partial.renameTo(finalPath)) {
+      tx.partial.copyTo(finalPath, overwrite = false)
+      tx.partial.delete()
+    }
+    synchronized(lock) {
+      tx.status = TransferStatus.COMPLETED
+      tx.received = tx.size
+      incoming.remove(id)
+    }
+    safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, true, 0, "complete")))
+    raiseUpdate(tx)
+    raiseComplete(tx, TransferResult.success(finalPath.path, tx.size))
+  }
+
+  private fun handleResult(frame: WireFrame) {
+    val result = SessionMessages.parseFileResult(frame.payload)
+    val tx = synchronized(lock) { outgoing[result.transferId] } ?: return
+    tx.completion.complete(
+      if (result.ok) {
+        TransferResult.success(null, tx.size)
+      } else {
+        TransferResult.fail(result.code, result.message)
+      },
+    )
+  }
+
+  private fun handleCancel(frame: WireFrame) {
+    val (id, reason) = SessionMessages.parseCancel(frame.payload)
+    var outgoingTx: OutgoingTx? = null
+    var incomingTx: IncomingTx? = null
+    synchronized(lock) {
+      outgoingTx = outgoing[id]
+      val entry = incoming[id]
+      if (entry != null) {
+        if (entry.status == TransferStatus.OFFERED && undecided > 0) undecided--
+        entry.status = TransferStatus.CANCELLED
+        entry.error = reason
+        incoming.remove(id)
+        incomingTx = entry
+      }
+    }
+    outgoingTx?.let {
+      it.cancelled = true
+      it.completion.complete(TransferResult.cancelled())
+    }
+    incomingTx?.let {
+      val stream = synchronized(lock) {
+        val s = it.stream
+        it.stream = null
+        s
+      }
+      runCatching { stream?.close() }
+      it.partial.delete()
+      raiseUpdate(it)
+      raiseComplete(it, TransferResult.cancelled())
+    }
+  }
+
+  private fun waitForWindow(tx: OutgoingTx) {
+    while (true) {
+      val sent: Long
+      val acked: Long
+      synchronized(lock) { sent = tx.sent; acked = tx.acked }
+      if (sent - acked < params.windowBytes || sent == 0L) return
+      if (tx.cancelled) throw CancellationException("cancelled")
+      tx.ackSignal.tryAcquire(500, TimeUnit.MILLISECONDS)
+    }
+  }
+
+  private fun acquireOutgoingId(): Long = synchronized(lock) {
+    val limit = if (isPc) 0xFFFFFFFFL else 0x7FFFFFFFL
+    for (attempt in 0 until 1024) {
+      val candidate = nextOutgoing
+      nextOutgoing = if (candidate == limit) {
+        if (isPc) Limits.PC_TRANSFER_ID_BASE else 1L
+      } else {
+        candidate + 1
+      }
+      val inRange = if (isPc) candidate >= Limits.PC_TRANSFER_ID_BASE else candidate < Limits.PC_TRANSFER_ID_BASE
+      if (inRange && !outgoing.containsKey(candidate) && !incoming.containsKey(candidate)) return candidate
+    }
+    throw ProtocolException(ErrorCode.BUSY, "No transfer ids available.")
+  }
+
+  private fun validateIncomingId(id: Long) {
+    // The device (isPc=false) only accepts offers from the PC, which allocates ids in the
+    // high range [PC_TRANSFER_ID_BASE, 0xFFFFFFFF]. Reject anything from the device range.
+    if (!isPc && id < Limits.PC_TRANSFER_ID_BASE) {
+      throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Peer transfer id outside PC range.")
+    }
+  }
+
+  private fun setOutgoingStatus(tx: OutgoingTx, status: TransferStatus, error: String?) {
+    synchronized(lock) {
+      tx.status = status
+      tx.error = error
+    }
+    raiseUpdate(tx)
+  }
+
+  private fun makeSnapshot(tx: OutgoingTx) = TransferSnapshot(
+    tx.id, tx.name, tx.size, minOf(tx.sent, tx.size), TransferDirection.OUTGOING,
+    tx.status, tx.error, System.currentTimeMillis(),
+  )
+
+  private fun makeSnapshot(tx: IncomingTx) = TransferSnapshot(
+    tx.id, tx.name, tx.size, tx.received, TransferDirection.INCOMING,
+    tx.status, tx.error, System.currentTimeMillis(),
+  )
+
+  private fun raiseUpdate(tx: OutgoingTx) {
+    runCatching { listener?.onUpdate(makeSnapshot(tx)) }
+  }
+
+  private fun raiseUpdate(tx: IncomingTx) {
+    runCatching { listener?.onUpdate(makeSnapshot(tx)) }
+  }
+
+  private fun raiseComplete(tx: OutgoingTx, result: TransferResult) {
+    runCatching { listener?.onComplete(makeSnapshot(tx), result) }
+  }
+
+  private fun raiseComplete(tx: IncomingTx, result: TransferResult) {
+    runCatching { listener?.onComplete(makeSnapshot(tx), result) }
+  }
+
+  private fun safeSend(frame: WireFrame) {
+    runCatching { send(frame) }
+  }
+
+  fun dispose() {
+    val outgoingCopy: List<OutgoingTx>
+    val incomingCopy: List<IncomingTx>
+    synchronized(lock) {
+      outgoingCopy = outgoing.values.toList()
+      incomingCopy = incoming.values.toList()
+      outgoing.clear()
+      incoming.clear()
+      undecided = 0
+    }
+    for (tx in outgoingCopy) {
+      tx.cancelled = true
+      tx.completion.complete(TransferResult.cancelled())
+    }
+    for (tx in incomingCopy) {
+      runCatching { tx.stream?.close() }
+      tx.partial.delete()
+    }
+  }
+
+  private fun digest(input: InputStream): ByteArray {
+    val md = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      md.update(buffer, 0, read)
+    }
+    return md.digest()
+  }
+
+  private class CancellationException(message: String) : Exception(message)
+}
