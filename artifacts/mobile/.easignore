@@ -15,8 +15,14 @@ replit.nix
 
 # Attached user assets & generated APKs
 attached_assets/
+# Match APKs at ANY depth — a bare *.apk only matches the repo root, which let
+# 500+ MB of local test builds into the upload archive.
 *.apk
+**/*.apk
 *.apk.gz
+**/*.apk.gz
+*.aab
+**/*.aab
 
 # Agent internals
 .local/
