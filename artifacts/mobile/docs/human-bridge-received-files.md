@@ -85,10 +85,30 @@ Now:
 | `size` | bytes written |
 | `relativePath` | `Downloads/HWB Link` |
 | `fullLocation` | `Downloads/HWB Link/report.pdf` |
-| `finalPath` | kept for compatibility; no longer an app-private path |
+| `finalPath` | now the same `content://` URI; never an app-private path |
 
 `HumanBridgeSession.tsx` previously received `finalPath` and discarded it. It now
 stores the full metadata on the transfer item and renders a completed-file card.
+
+## Race conditions closed
+
+Each of these was reachable in the first cut of this change:
+
+1. **Cancel during publish.** `finish()` clears `IS_PENDING`, then the status
+   update happened under the lock. A cancel landing in between found the
+   transfer still `ACTIVE`, removed it, and called `abort()` — which deleted the
+   row that had just been published. The transfer is now claimed out of
+   `incoming` *before* `finish()`, and `abort()` is a no-op once published.
+2. **Declined offer leaked a row.** The sink was created at offer time, so
+   declining left a pending MediaStore row (or `.part` file) for the 24-hour
+   sweep. `rejectIncoming` now aborts it immediately.
+3. **Write failure killed the session.** An `IOException` from the sink (disk
+   full, revoked volume) propagated out of `handleData` into the read loop,
+   which reports "network connection lost" and tears the session down. It now
+   fails only that transfer and reports `Couldn't save file`.
+4. **Slow insert stalled the read loop.** `createSink` ran inside the transfer
+   lock, so a slow MediaStore insert blocked ACKs for every other transfer. It
+   now runs outside the lock, then re-checks the id and offer budget under it.
 
 ## UI
 
@@ -102,6 +122,12 @@ and three actions that actually work:
 No "Show in folder" button is present: a reliable folder intent does not exist
 across the API range this app supports.
 
+Intents are launched with `startActivity` and classified from
+`ActivityNotFoundException`. `resolveActivity` is deliberately not used: on
+Android 11+ it returns null unless the target is declared in `<queries>`, which
+would report "no app" even when a handler exists. That would have broken Open and
+Share for every file.
+
 Failure modes handled: no app can open the type, URI revoked/deleted, file moved.
 
 ## Transfer feedback
@@ -109,10 +135,11 @@ Failure modes handled: no app can open the type, URI revoked/deleted, file moved
 - `Receiving file…` while bytes are arriving.
 - `Verifying file integrity…` once all bytes are in and the digest is compared.
 - `Saved to Downloads / HWB Link` only after publication succeeds.
-- `Transfer cancelled` on cancel.
+- `Transfer cancelled` / `Declined` keep their own status rather than being
+  reported as a save failure, and no failure alert is shown for them.
 
-Live line shows received/total, percentage, throughput, and an ETA that is
-suppressed until at least 1 second of samples and 2% progress exist.
+Live line shows received/total, percentage, throughput from smoothed samples,
+and an ETA that stays hidden until more than 1 s of real data and 2% progress.
 
 ## Verification status
 
@@ -126,3 +153,11 @@ suppressed until at least 1 second of samples and 2% progress exist.
 
 Android 10+ and legacy behaviour, concurrent transfers, and the 100 MB / 300 MB
 cases require a physical device and are not verified by this change alone.
+
+## Build pipeline note
+
+`artifacts/mobile/.easignore` was never applied: EAS archives from the git root
+in this monorepo. Every build uploaded 366 MB (node_modules and local APKs) and
+took ~17 minutes. Rules now live in the git-root `.easignore`, so the archive is
+4.6 MB and uploads in about 15 seconds.
+
