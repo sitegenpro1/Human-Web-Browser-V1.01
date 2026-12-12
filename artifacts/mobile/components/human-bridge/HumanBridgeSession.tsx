@@ -34,6 +34,8 @@ type ChatItem =
       eta?: number | null;
       /** Present once a received file is published to Downloads. */
       saved?: SavedFileInfo | null;
+      /** When all bytes arrived; drives the Verifying -> Saving label handoff. */
+      verifiedAt?: number;
     };
 
 function formatBytes(n: number): string {
@@ -55,7 +57,13 @@ function stageLabel(it: Extract<ChatItem, { kind: "file" }>): string {
   if (it.saved) return "Saved to Downloads / HWB Link";
   switch (it.status) {
     case "active":
-      return it.progress >= 1 ? "Verifying file integrity…" : "Receiving file…";
+      if (it.progress < 1) return "Receiving file…";
+      // All bytes are in. Show "Verifying…" first, then "Saving…" once the digest has
+      // had time to be compared — verification is fast, publishing can take seconds on
+      // legacy (media scan), so this tracks the real stage instead of guessing.
+      return it.verifiedAt && Date.now() - it.verifiedAt > 700
+        ? "Saving to Downloads…"
+        : "Verifying file integrity…";
     case "completed":
       return "File received successfully";
     case "cancelled":
@@ -96,6 +104,10 @@ export function HumanBridgeSession({
   const pendingOutgoing = useRef<string | null>(null);
   // Per-transfer rate samples for speed / ETA.
   const samples = useRef<Map<number, { at: number; bytes: number; speed?: number }>>(new Map());
+  // Transfer ids whose "all bytes arrived" moment has already been recorded.
+  const verifiedIds = useRef<Set<number>>(new Set());
+  // Bumped once after the verifying stage so the label can advance to "Saving…".
+  const [, setStageTick] = useState(0);
 
   const pushItem = useCallback((item: ChatItem) => {
     setItems((prev) => [...prev, item]);
@@ -155,6 +167,15 @@ export function HumanBridgeSession({
     }
     samples.current.set(snap.id, { at: now, bytes: snap.transferred, speed: speed ?? prev?.speed });
 
+    // Mark the moment all bytes arrived, then re-render once after the digest has had
+    // time to be compared so the label moves from Verifying to Saving.
+    const finishedBytes = snap.progress >= 1 && snap.status === "active";
+    if (finishedBytes && !verifiedIds.current.has(snap.id)) {
+      verifiedIds.current.add(snap.id);
+      updateFileItem(itemId, { verifiedAt: now });
+      setTimeout(() => setStageTick((t) => t + 1), 900);
+    }
+
     updateFileItem(itemId, {
       status: snap.status,
       progress: snap.progress,
@@ -197,6 +218,7 @@ export function HumanBridgeSession({
       }
     }
     samples.current.delete(event.transfer.id);
+    verifiedIds.current.delete(event.transfer.id);
     setSending(false);
   });
 
