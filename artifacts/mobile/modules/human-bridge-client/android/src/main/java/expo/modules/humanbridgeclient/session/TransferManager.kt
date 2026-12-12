@@ -393,8 +393,8 @@ class TransferManager(
     }
 
     var entry: IncomingTx? = null
-    if (rejectCode == 0 && sink != null) {
-      val created = sink
+    val created = sink
+    if (rejectCode == 0 && created != null) {
       synchronized(lock) {
         // Re-check under the lock: another offer could have taken this id or filled the
         // undecided budget while the sink was being created.
