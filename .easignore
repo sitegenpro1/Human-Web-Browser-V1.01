@@ -1,0 +1,44 @@
+# EAS archive rules — patterns are relative to the GIT ROOT.
+#
+# The per-artifact .easignore under artifacts/mobile is only honoured when EAS
+# treats that folder as the project root. In this monorepo EAS archives from the
+# git root instead, which is why 366 MB (mostly node_modules) was uploaded on
+# every build. Keeping the rules here is what actually takes effect.
+
+# Dependencies — reinstalled by the build, never uploaded.
+node_modules/
+**/node_modules/
+
+# Version control internals
+.git/
+.gitattributes
+
+# Attached user assets & any locally built APK/AAB, at any depth.
+attached_assets/
+*.apk
+**/*.apk
+*.apk.gz
+**/*.apk.gz
+*.aab
+**/*.aab
+
+# Other monorepo packages not needed for the mobile build
+lib/
+artifacts/api-server/
+artifacts/mockup-sandbox/
+scripts/
+
+# Root config & tooling files
+tsconfig.base.json
+replit.md
+replit.nix
+
+# Agent internals
+.local/
+.agents/
+
+# Build outputs
+dist/
+build/
+.expo/
+**/.expo/
