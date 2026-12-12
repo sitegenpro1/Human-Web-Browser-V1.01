@@ -465,7 +465,14 @@ class TransferManager(
     }
 
     // Written and hashed in the same pass: no second read of a multi-hundred-MB file.
-    tx.sink.write(data, 0, data.size)
+    try {
+      tx.sink.write(data, 0, data.size)
+    } catch (e: IOException) {
+      // Disk full, revoked volume, or a revoked MediaStore row. Fail this transfer only —
+      // the session and any other in-flight transfer stay alive.
+      claimIncomingAndFail(tx, e.message ?: "could not write the file")
+      return
+    }
     tx.digest.update(data, 0, data.size)
 
     var sendAck = false
@@ -478,6 +485,20 @@ class TransferManager(
     }
     if (sendAck) send(WireFrame(FrameType.FILE_ACK, SessionMessages.fileAck(id, tx.received)))
     raiseUpdate(tx)
+  }
+
+  /** Removes [tx], aborts its sink and reports a failed transfer. Idempotent. */
+  private fun claimIncomingAndFail(tx: IncomingTx, message: String) {
+    synchronized(lock) {
+      if (incoming[tx.id] !== tx) return
+      incoming.remove(tx.id)
+      tx.status = TransferStatus.FAILED
+      tx.error = message
+    }
+    runCatching { tx.sink.abort() }
+    safeSend(WireFrame(FrameType.CANCEL, SessionMessages.cancel(tx.id, message)))
+    raiseUpdate(tx)
+    raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, message))
   }
 
   private fun handleAck(frame: WireFrame) {
