@@ -268,6 +268,9 @@ class TransferManager(
       incoming.remove(id)
       tx = candidate
     }
+    // The offer-time sink holds a pending MediaStore row (or a .part file). Drop it now
+    // rather than waiting for the 24h stale sweep.
+    runCatching { tx.sink.abort() }
     safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(id, code)))
     raiseUpdate(tx)
     raiseComplete(tx, TransferResult.fail(code, "rejected"))
@@ -352,8 +355,8 @@ class TransferManager(
     val offer = SessionMessages.parseFileOffer(frame.payload)
     validateIncomingId(offer.transferId)
 
-    var tx: IncomingTx? = null
     var rejectCode = 0
+    var name = ""
     synchronized(lock) {
       if (outgoing.containsKey(offer.transferId) || incoming.containsKey(offer.transferId)) {
         throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Duplicate transfer id.")
@@ -363,48 +366,69 @@ class TransferManager(
         undecided >= Limits.MAX_UNDECIDED_OFFERS -> ErrorCode.BUSY
         else -> 0
       }
-      if (rejectCode == 0) {
-        val name = try {
-          FileNameSanitizer.sanitize(offer.name)
-        } catch (e: ProtocolException) {
-          rejectCode = ErrorCode.INVALID_FILE_NAME
-          ""
-        }
-        if (rejectCode == 0) {
-          // One sink per transfer: the destination is allocated now (so a duplicate name
-          // gets a distinct name) but stays invisible until the digest is verified.
-          val sink = try {
-            storage.createSink(name)
-          } catch (e: Exception) {
-            rejectCode = ErrorCode.INTERNAL_ERROR
-            null
-          }
-          if (sink == null) {
-            rejectCode = ErrorCode.INTERNAL_ERROR
-          } else {
-            val entry = IncomingTx(
+    }
+
+    if (rejectCode == 0) {
+      name = try {
+        FileNameSanitizer.sanitize(offer.name)
+      } catch (e: ProtocolException) {
+        rejectCode = ErrorCode.INVALID_FILE_NAME
+        ""
+      }
+    }
+
+    // One sink per transfer: the destination is allocated now (so a duplicate name gets a
+    // distinct name) but stays invisible until the digest is verified. Done outside the
+    // transfer lock — allocating a MediaStore row can hit disk and must not stall the read
+    // loop or another transfer's ACK.
+    var sink: ReceivedFileSink? = null
+    if (rejectCode == 0) {
+      sink = try {
+        storage.createSink(name)
+      } catch (e: Exception) {
+        rejectCode = ErrorCode.INTERNAL_ERROR
+        null
+      }
+      if (sink == null) rejectCode = ErrorCode.INTERNAL_ERROR
+    }
+
+    var entry: IncomingTx? = null
+    if (rejectCode == 0 && sink != null) {
+      val created = sink
+      synchronized(lock) {
+        // Re-check under the lock: another offer could have taken this id or filled the
+        // undecided budget while the sink was being created.
+        when {
+          outgoing.containsKey(offer.transferId) || incoming.containsKey(offer.transferId) ->
+            rejectCode = ErrorCode.PROTOCOL_VIOLATION
+          undecided >= Limits.MAX_UNDECIDED_OFFERS ->
+            rejectCode = ErrorCode.BUSY
+          else -> {
+            val tx = IncomingTx(
               id = offer.transferId,
               name = name,
               size = offer.size,
               sha = offer.sha256,
-              sink = sink,
+              sink = created,
             )
-            incoming[entry.id] = entry
+            incoming[tx.id] = tx
             undecided++
-            tx = entry
+            entry = tx
           }
         }
       }
     }
 
-    val entry = tx
-    if (entry == null) {
+    val accepted = entry
+    if (accepted == null) {
+      // Nothing will ever write into this sink: drop the pending row / .part file now.
+      sink?.let { runCatching { it.abort() } }
       safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(offer.transferId, rejectCode)))
       return
     }
-    raiseUpdate(entry)
+    raiseUpdate(accepted)
     listener?.onOffer(
-      FileOfferInfo(entry.id, entry.name, entry.size, expo.modules.humanbridgeclient.protocol.Hex.encode(entry.sha), remoteName),
+      FileOfferInfo(accepted.id, accepted.name, accepted.size, expo.modules.humanbridgeclient.protocol.Hex.encode(accepted.sha), remoteName),
     )
   }
 

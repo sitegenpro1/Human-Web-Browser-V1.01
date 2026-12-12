@@ -180,20 +180,24 @@ export function HumanBridgeSession({
         : null;
 
     if (itemId) {
+      // A cancelled/rejected transfer is not a save failure — keep its own status so the
+      // bubble reads "Transfer cancelled" instead of "Couldn't save file".
+      const status = event.transfer.status;
+      const userStopped = status === "cancelled" || status === "rejected";
       updateFileItem(itemId, {
-        status: event.ok ? "completed" : "failed",
+        status: event.ok ? "completed" : status === "cancelled" ? "cancelled" : status === "rejected" ? "rejected" : "failed",
         progress: event.ok ? 1 : undefined,
-        error: event.ok ? null : event.message,
+        error: event.ok || userStopped ? null : event.message,
         saved,
         eta: null,
+        speed: undefined,
       });
+      if (!event.ok && !userStopped && event.transfer.direction === "incoming") {
+        Alert.alert("Couldn't save file", event.message || "The transfer did not complete.");
+      }
     }
     samples.current.delete(event.transfer.id);
     setSending(false);
-
-    if (!event.ok && event.transfer.direction === "incoming") {
-      Alert.alert("Couldn't save file", event.message || "The transfer did not complete.");
-    }
   });
 
   const openSaved = useCallback(

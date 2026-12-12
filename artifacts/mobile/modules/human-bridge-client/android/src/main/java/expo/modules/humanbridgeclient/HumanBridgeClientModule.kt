@@ -54,11 +54,6 @@ class HumanBridgeClientModule : Module() {
     TrustedDeviceStore(context)
   }
 
-  private val downloadDir: File by lazy {
-    val ctx = requireNotNull(appContext.reactContext).applicationContext
-    File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "HumanBridge").apply { mkdirs() }
-  }
-
   /** Public Downloads backend: MediaStore on API 29+, legacy external storage below. */
   private val storage: ReceivedFileStorage by lazy {
     val ctx = requireNotNull(appContext.reactContext).applicationContext

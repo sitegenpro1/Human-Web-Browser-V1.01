@@ -36,10 +36,10 @@ data class SavedFile(
   val displayName: String,
   val mimeType: String,
   val size: Long,
-  /** e.g. `Download/HWB Link` — the folder, not the full path. */
+  /** e.g. `Downloads/HWB Link` — the folder, not the full path. */
   val relativePath: String,
 ) {
-  /** Full location shown by "Copy location", e.g. `Download/HWB Link/report.pdf`. */
+  /** Full location shown by "Copy location", e.g. `Downloads/HWB Link/report.pdf`. */
   val fullLocation: String get() = "$relativePath/$displayName"
 }
 
