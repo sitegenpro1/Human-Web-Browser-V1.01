@@ -356,16 +356,22 @@ fun shareReceivedFile(context: Context, uri: String, mimeType: String): String {
   return launch(context, intent)
 }
 
+/**
+ * Launches an intent and classifies the outcome.
+ *
+ * Deliberately does not call `resolveActivity`: on Android 11+ that returns null unless
+ * the target is declared in `<queries>`, which would report "no app" even when one exists.
+ * `startActivity` itself is unaffected by package visibility, and throws
+ * [android.content.ActivityNotFoundException] when nothing can handle the intent.
+ */
 private fun launch(context: Context, intent: Intent): String {
   return try {
-    if (intent.resolveActivity(context.packageManager) == null) {
-      return "no_app"
-    }
     context.startActivity(intent)
     "ok"
   } catch (e: android.content.ActivityNotFoundException) {
     "no_app"
   } catch (e: SecurityException) {
+    // URI grant refused, or a handler rejected the read permission.
     "no_app"
   } catch (e: Exception) {
     "invalid"
