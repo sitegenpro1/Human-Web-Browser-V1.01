@@ -173,6 +173,9 @@ class MediaStoreStorage(private val context: Context) : ReceivedFileStorage {
     private var written = 0L
     private var closed = false
 
+    /** True once [finish] published the row. [abort] must never delete it after that. */
+    private var finished = false
+
     override fun write(buffer: ByteArray, offset: Int, length: Int) {
       out.write(buffer, offset, length)
       written += length
@@ -194,10 +197,14 @@ class MediaStoreStorage(private val context: Context) : ReceivedFileStorage {
         runCatching { resolver.delete(uri, null, null) }
         throw IOException("Could not publish the received file.")
       }
+      finished = true
       return SavedFile(uri.toString(), displayName, mimeType, written, HWB_LOCATION)
     }
 
     override fun abort() {
+      // A cancel that lands between finish() and the caller marking the transfer complete
+      // must not delete a file the user just received.
+      if (finished) return
       runCatching { if (!closed) out.close() }
       closed = true
       runCatching { resolver.delete(uri, null, null) }

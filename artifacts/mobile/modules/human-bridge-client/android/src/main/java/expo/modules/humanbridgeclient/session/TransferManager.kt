@@ -531,15 +531,23 @@ class TransferManager(
       return
     }
 
-    // Verification passed: publish atomically. Until this call returns, no other app can
-    // see the file (MediaStore IS_PENDING on 29+, hidden .part on legacy).
+    // Verification passed. Claim the transfer BEFORE publishing: if a cancel removed it
+    // from `incoming` already, it must not be finalized. Claiming first also means a
+    // concurrent cancel can no longer reach the sink and delete the file we are about to
+    // publish.
+    synchronized(lock) {
+      if (incoming[id] !== tx) return
+      incoming.remove(id)
+    }
+
     val saved = try {
+      // Until this returns, no other app can see the file (MediaStore IS_PENDING on 29+,
+      // hidden .part on legacy).
       tx.sink.finish()
     } catch (e: Exception) {
       synchronized(lock) {
         tx.status = TransferStatus.FAILED
         tx.error = e.message ?: "could not save"
-        incoming.remove(id)
       }
       runCatching { tx.sink.abort() }
       safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.INTERNAL_ERROR, "could not save")))
@@ -551,7 +559,6 @@ class TransferManager(
     synchronized(lock) {
       tx.status = TransferStatus.COMPLETED
       tx.received = tx.size
-      incoming.remove(id)
     }
     safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, true, 0, "complete")))
     raiseUpdate(tx)
