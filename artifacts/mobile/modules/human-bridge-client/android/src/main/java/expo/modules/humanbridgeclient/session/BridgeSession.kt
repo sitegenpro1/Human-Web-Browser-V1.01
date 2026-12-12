@@ -9,8 +9,8 @@ import expo.modules.humanbridgeclient.protocol.ProtocolException
 import expo.modules.humanbridgeclient.protocol.SessionMessages
 import expo.modules.humanbridgeclient.protocol.Frame.MAX_BODY
 import expo.modules.humanbridgeclient.protocol.WireFrame
+import expo.modules.humanbridgeclient.storage.ReceivedFileStorage
 import expo.modules.humanbridgeclient.util.TextRateLimiter
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -47,7 +47,7 @@ class BridgeSession(
   private val isPc: Boolean,
   val remoteName: String,
   val remoteAddress: String,
-  downloadDirectory: File,
+  storage: ReceivedFileStorage,
   private val onClosed: (reason: String, transient: Boolean) -> Unit,
 ) {
   interface Listener {
@@ -75,7 +75,7 @@ class BridgeSession(
   val transfers = TransferManager(
     { frame -> sendFrame(frame) },
     params,
-    downloadDirectory,
+    storage,
     isPc,
     remoteName,
   )

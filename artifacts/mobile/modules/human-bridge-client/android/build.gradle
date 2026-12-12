@@ -17,6 +17,9 @@ android {
     unitTests {
       // org.json is provided by Android at runtime; the JVM test dependency supplies a real parser.
       includeAndroidResources = true
+      // Android framework stubs (MimeTypeMap) throw on the JVM; return defaults so the
+      // MIME fallback path is exercised instead of crashing the test run.
+      returnDefaultValues = true
     }
   }
 }

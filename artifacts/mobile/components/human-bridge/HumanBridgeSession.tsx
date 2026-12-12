@@ -1,9 +1,10 @@
 import { Feather } from "@expo/vector-icons";
 import { useEventListener } from "expo";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, PermissionsAndroid, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { FONT, mono } from "@/components/human-bridge/bridgeStyles";
+import { ReceivedFileCard, formatBytes as formatBytesShared, type SavedFileInfo } from "@/components/human-bridge/ReceivedFileCard";
 import {
   getHumanBridgeClient,
   type ConnectionEvent,
@@ -25,13 +26,47 @@ type ChatItem =
       status: string;
       progress: number;
       error?: string | null;
+      /** Bytes actually received, for the live counter. */
+      transferred?: number;
+      /** Bytes/second once enough samples exist. */
+      speed?: number;
+      /** Seconds remaining, only when the estimate is stable. */
+      eta?: number | null;
+      /** Present once a received file is published to Downloads. */
+      saved?: SavedFileInfo | null;
     };
 
 function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return formatBytesShared(n);
+}
+
+/** Remaining time, rounded coarsely so it doesn't flicker every render. */
+function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s left`;
+  const mins = Math.round(seconds / 60);
+  if (mins < 60) return `${mins}m left`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m left`;
+}
+
+/** Transfer stage copy. Never says "completed" before the file is really published. */
+function stageLabel(it: Extract<ChatItem, { kind: "file" }>): string {
+  if (it.saved) return "Saved to Downloads / HWB Link";
+  switch (it.status) {
+    case "active":
+      return it.progress >= 1 ? "Verifying file integrity…" : "Receiving file…";
+    case "completed":
+      return "File received successfully";
+    case "cancelled":
+      return "Transfer cancelled";
+    case "failed":
+      return "Couldn't save file";
+    case "rejected":
+      return "Declined";
+    default:
+      return "Waiting for acceptance…";
+  }
 }
 
 /**
@@ -59,12 +94,14 @@ export function HumanBridgeSession({
   const transferItems = useRef<Map<number, string>>(new Map());
   // chat item id awaiting its native transfer id (outgoing send).
   const pendingOutgoing = useRef<string | null>(null);
+  // Per-transfer rate samples for speed / ETA.
+  const samples = useRef<Map<number, { at: number; bytes: number; speed?: number }>>(new Map());
 
   const pushItem = useCallback((item: ChatItem) => {
     setItems((prev) => [...prev, item]);
   }, []);
 
-  const updateFileItem = useCallback((itemId: string, patch: { status?: string; progress?: number; error?: string | null }) => {
+  const updateFileItem = useCallback((itemId: string, patch: Partial<Extract<ChatItem, { kind: "file" }>>) => {
     setItems((prev) =>
       prev.map((it) => (it.kind === "file" && it.id === itemId ? ({ ...it, ...patch } as ChatItem) : it)),
     );
@@ -93,20 +130,98 @@ export function HumanBridgeSession({
       pendingOutgoing.current = null;
     }
     const itemId = transferItems.current.get(snap.id);
-    if (itemId) updateFileItem(itemId, { status: snap.status, progress: snap.progress, error: snap.error });
+    if (!itemId) return;
+
+    // Speed/ETA from consecutive samples. The first sample has no delta, so no ETA is
+    // shown until a real rate exists — that avoids the wild estimates at t=0.
+    const now = Date.now();
+    const prev = samples.current.get(snap.id);
+    let speed: number | undefined;
+    let eta: number | null = null;
+    if (prev && now > prev.at) {
+      const dBytes = snap.transferred - prev.bytes;
+      const dt = (now - prev.at) / 1000;
+      if (dBytes > 0 && dt > 0) {
+        const instant = dBytes / dt;
+        // Exponential smoothing keeps the number readable instead of jittering.
+        speed = prev.speed ? prev.speed * 0.7 + instant * 0.3 : instant;
+        const remaining = snap.size - snap.transferred;
+        // Only estimate after 1s of real data and 2% progress.
+        if (snap.progress > 0.02 && speed > 1024) {
+          const secs = remaining / speed;
+          eta = secs > 0 && secs < 86400 ? secs : null;
+        }
+      }
+    }
+    samples.current.set(snap.id, { at: now, bytes: snap.transferred, speed: speed ?? prev?.speed });
+
+    updateFileItem(itemId, {
+      status: snap.status,
+      progress: snap.progress,
+      error: snap.error,
+      transferred: snap.transferred,
+      speed,
+      eta,
+    });
   });
 
   useEventListener(native, "onTransferComplete", (event: TransferCompleteEvent) => {
     const itemId = transferItems.current.get(event.transfer.id);
+    const saved: SavedFileInfo | null =
+      event.ok && event.contentUri && event.displayName && event.mimeType && event.fullLocation
+        ? {
+            contentUri: event.contentUri,
+            displayName: event.displayName,
+            mimeType: event.mimeType,
+            size: Number(event.size ?? event.transfer.size),
+            relativePath: String(event.relativePath ?? "Downloads/HWB Link"),
+            fullLocation: event.fullLocation,
+          }
+        : null;
+
     if (itemId) {
       updateFileItem(itemId, {
-        status: event.ok ? "completed" : `failed`,
+        status: event.ok ? "completed" : "failed",
         progress: event.ok ? 1 : undefined,
         error: event.ok ? null : event.message,
+        saved,
+        eta: null,
       });
     }
+    samples.current.delete(event.transfer.id);
     setSending(false);
+
+    if (!event.ok && event.transfer.direction === "incoming") {
+      Alert.alert("Couldn't save file", event.message || "The transfer did not complete.");
+    }
   });
+
+  const openSaved = useCallback(
+    (file: SavedFileInfo) => {
+      const result = native.openReceivedFile(file.contentUri, file.mimeType);
+      if (result === "no_app") {
+        Alert.alert(
+          "No app to open this",
+          `Nothing on this device can open ${file.displayName}. It is saved at ${file.fullLocation}.`,
+        );
+      } else if (result === "invalid") {
+        Alert.alert("File unavailable", "The file may have been moved or deleted.");
+      }
+    },
+    [native],
+  );
+
+  const shareSaved = useCallback(
+    (file: SavedFileInfo) => {
+      const result = native.shareReceivedFile(file.contentUri, file.mimeType);
+      if (result === "no_app") {
+        Alert.alert("Couldn't share", "No app is available to share this file.");
+      } else if (result === "invalid") {
+        Alert.alert("File unavailable", "The file may have been moved or deleted.");
+      }
+    },
+    [native],
+  );
 
   const sendText = useCallback(() => {
     const text = draft.trim();
@@ -154,11 +269,49 @@ export function HumanBridgeSession({
     }
   }, [native, pushItem, sending]);
 
-  const acceptOffer = useCallback(() => {
+  const acceptOffer = useCallback(async () => {
     if (!offer) return;
+
+    // Legacy Android (API 24-28) cannot write to public Downloads without this grant.
+    // Refuse rather than silently saving somewhere the user cannot find.
+    if (Platform.OS === "android" && Platform.Version <= 28) {
+      try {
+        const ready = native.isReceiveStorageReady();
+        if (!ready) {
+          const granted = await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
+            {
+              title: "Allow saving files",
+              message: "Human Bridge needs this to save received files to Downloads / HWB Link.",
+              buttonPositive: "Allow",
+              buttonNegative: "Cancel",
+            },
+          );
+          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+            Alert.alert(
+              "Can't save the file",
+              "Storage permission was denied, so this file can't be saved to Downloads. Allow storage access and try again.",
+            );
+            return;
+          }
+        }
+      } catch {
+        // Fall through: the native side reports a real failure if the write is refused.
+      }
+    }
+
     const itemId = `f-in-${offer.id}`;
     transferItems.current.set(offer.id, itemId);
-    pushItem({ kind: "file", id: itemId, name: offer.name, size: offer.size, direction: "incoming", status: "active", progress: 0 });
+    pushItem({
+      kind: "file",
+      id: itemId,
+      name: offer.name,
+      size: offer.size,
+      direction: "incoming",
+      status: "active",
+      progress: 0,
+      transferred: 0,
+    });
     native.acceptFile(offer.id);
     setOffer(null);
   }, [native, offer, pushItem]);
@@ -172,6 +325,15 @@ export function HumanBridgeSession({
   useEffect(() => {
     listRef.current?.scrollToEnd({ animated: true });
   }, [items]);
+
+  // Remove partial/pending records left by a previous crash. Never touches finished files.
+  useEffect(() => {
+    try {
+      native.cleanupStaleReceives();
+    } catch {
+      // Non-fatal: the next successful receive is unaffected.
+    }
+  }, [native]);
 
   return (
     <View style={styles.root}>
@@ -206,26 +368,39 @@ export function HumanBridgeSession({
             </View>
           ) : (
             <View key={it.id} style={[styles.bubbleRow, it.direction === "outgoing" ? styles.rowEnd : styles.rowStart]}>
-              <View style={[styles.fileBubble, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Feather name={it.direction === "outgoing" ? "upload" : "download"} size={18} color={colors.primary} />
-                <View style={styles.fileBody}>
-                  <Text style={[styles.fileName, { color: colors.foreground }]} numberOfLines={1}>{it.name}</Text>
-                  <Text style={[styles.fileMeta, { color: colors.mutedForeground }]}>
-                    {formatBytes(it.size)} · {it.status}
-                  </Text>
-                  {it.status === "active" ? (
-                    <View style={[styles.progressTrack, { backgroundColor: colors.muted }]}>
-                      <View
-                        style={[
-                          styles.progressFill,
-                          { backgroundColor: colors.primary, width: `${Math.round((it.progress || 0) * 100)}%` },
-                        ]}
-                      />
-                    </View>
-                  ) : null}
-                  {it.error ? <Text style={[styles.fileError, { color: colors.destructive }]}>{it.error}</Text> : null}
+              {it.saved ? (
+                <ReceivedFileCard file={it.saved} colors={colors} onOpen={openSaved} onShare={shareSaved} />
+              ) : (
+                <View style={[styles.fileBubble, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Feather name={it.direction === "outgoing" ? "upload" : "download"} size={18} color={colors.primary} />
+                  <View style={styles.fileBody}>
+                    <Text style={[styles.fileName, { color: colors.foreground }]} numberOfLines={1}>{it.name}</Text>
+                    <Text style={[styles.fileMeta, { color: colors.mutedForeground }]}>
+                      {formatBytes(it.size)} · {stageLabel(it)}
+                    </Text>
+                    {it.status === "active" ? (
+                      <>
+                        <View style={[styles.progressTrack, { backgroundColor: colors.muted }]}>
+                          <View
+                            style={[
+                              styles.progressFill,
+                              { backgroundColor: colors.primary, width: `${Math.round((it.progress || 0) * 100)}%` },
+                            ]}
+                          />
+                        </View>
+                        <Text style={[styles.fileStats, { color: colors.mutedForeground }]}>
+                          {formatBytes(it.transferred ?? 0)} / {formatBytes(it.size)}
+                          {" · "}
+                          {Math.round((it.progress || 0) * 100)}%
+                          {it.speed ? ` · ${formatBytes(it.speed)}/s` : ""}
+                          {it.eta != null ? ` · ${formatEta(it.eta)}` : ""}
+                        </Text>
+                      </>
+                    ) : null}
+                    {it.error ? <Text style={[styles.fileError, { color: colors.destructive }]}>{it.error}</Text> : null}
+                  </View>
                 </View>
-              </View>
+              )}
             </View>
           ),
         )}
@@ -233,18 +408,21 @@ export function HumanBridgeSession({
 
       {offer ? (
         <View style={[styles.offer, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Feather name="file-text" size={20} color={colors.primary} />
+          <Feather name="download" size={20} color={colors.primary} />
           <View style={styles.offerBody}>
-            <Text style={[styles.offerName, { color: colors.foreground }]} numberOfLines={1}>{offer.name}</Text>
-            <Text style={[styles.offerMeta, { color: colors.mutedForeground }]}>
-              {formatBytes(offer.size)} from {offer.remoteName}
+            <Text style={[styles.offerName, { color: colors.foreground }]} numberOfLines={1}>Incoming file</Text>
+            <Text style={[styles.offerMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {offer.name}
+            </Text>
+            <Text style={[styles.offerMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
+              {formatBytes(offer.size)} · From {offer.remoteName}
             </Text>
           </View>
           <Pressable style={[styles.offerBtn, { backgroundColor: colors.primary }]} onPress={acceptOffer}>
             <Text style={[styles.offerBtnText, { color: colors.primaryForeground }]}>Accept</Text>
           </Pressable>
           <Pressable style={[styles.offerBtn, { backgroundColor: colors.muted }]} onPress={rejectOffer}>
-            <Text style={[styles.offerBtnText, { color: colors.foreground }]}>Reject</Text>
+            <Text style={[styles.offerBtnText, { color: colors.foreground }]}>Decline</Text>
           </Pressable>
         </View>
       ) : null}
@@ -294,6 +472,7 @@ const styles = StyleSheet.create({
   progressTrack: { height: 4, borderRadius: 2, marginTop: 4, overflow: "hidden" },
   progressFill: { height: 4, borderRadius: 2 },
   fileError: { fontSize: 11 },
+  fileStats: { fontSize: 10.5, fontVariant: ["tabular-nums"] },
   offer: { flexDirection: "row", alignItems: "center", gap: 10, margin: 12, padding: 12, borderRadius: 14, borderWidth: 1 },
   offerBody: { flex: 1, gap: 2 },
   offerName: { fontSize: 13, fontFamily: FONT.semibold },

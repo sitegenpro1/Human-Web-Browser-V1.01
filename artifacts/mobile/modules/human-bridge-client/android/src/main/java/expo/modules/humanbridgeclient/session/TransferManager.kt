@@ -7,10 +7,10 @@ import expo.modules.humanbridgeclient.protocol.FrameType
 import expo.modules.humanbridgeclient.protocol.Limits
 import expo.modules.humanbridgeclient.protocol.ProtocolException
 import expo.modules.humanbridgeclient.protocol.SessionMessages
+import expo.modules.humanbridgeclient.storage.ReceivedFileSink
+import expo.modules.humanbridgeclient.storage.ReceivedFileStorage
+import expo.modules.humanbridgeclient.storage.SavedFile
 import expo.modules.humanbridgeclient.util.FileNameSanitizer
-import java.io.BufferedOutputStream
-import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -54,9 +54,12 @@ data class TransferResult(
   val message: String,
   val finalPath: String?,
   val bytes: Long,
+  /** Populated only for a successfully received file that was published to Downloads. */
+  val saved: SavedFile? = null,
 ) {
   companion object {
     fun success(path: String?, bytes: Long) = TransferResult(true, 0, "complete", path, bytes)
+    fun saved(file: SavedFile) = TransferResult(true, 0, "complete", file.contentUri, file.size, file)
     fun fail(code: Int, message: String) = TransferResult(false, code, message, null, 0)
     fun cancelled() = TransferResult(false, ErrorCode.PROTOCOL_VIOLATION, "cancelled", null, 0)
   }
@@ -64,8 +67,13 @@ data class TransferResult(
 
 /**
  * Bidirectional transfer engine mirroring the PC implementation: FILE_DATA chunks up to
- * the negotiated window, ACKs every 4 MiB, SHA-256 verification, and `.partial` rename on
- * success. Blocking implementation running on caller-provided worker threads (no coroutines).
+ * the negotiated window, ACKs every 4 MiB, SHA-256 verification, and atomic publication
+ * into the public Downloads folder. Blocking implementation running on caller-provided
+ * worker threads (no coroutines).
+ *
+ * Received files are written to a per-transfer sink so two concurrent offers of the same
+ * filename can never share a destination, and nothing is visible to other apps until the
+ * digest matches and the sink is finalized.
  *
  * Thread-safety: all shared state is guarded by [lock]. [send] must be safe to call from
  * any thread (the session serializes writes internally).
@@ -73,7 +81,7 @@ data class TransferResult(
 class TransferManager(
   private val send: (WireFrame) -> Unit,
   private val params: SessionParams,
-  private val downloadDirectory: File,
+  private val storage: ReceivedFileStorage,
   private val isPc: Boolean,
   private val remoteName: String,
 ) {
@@ -109,10 +117,9 @@ class TransferManager(
     val name: String,
     val size: Long,
     val sha: ByteArray,
-    val partial: File,
-    val finalFile: File,
+    val sink: ReceivedFileSink,
   ) {
-    var stream: BufferedOutputStream? = null
+    val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
     var received = 0L
     var lastAck = 0L
     var nextIndex = 0L
@@ -230,10 +237,7 @@ class TransferManager(
       tx = candidate
     }
     return try {
-      downloadDirectory.mkdirs()
-      val stream = BufferedOutputStream(FileOutputStream(tx.partial), 64 * 1024)
       synchronized(lock) {
-        tx.stream = stream
         tx.lastProgress = System.currentTimeMillis()
       }
       send(WireFrame(FrameType.FILE_ACCEPT, SessionMessages.u32(FrameType.FILE_ACCEPT, id)))
@@ -245,6 +249,7 @@ class TransferManager(
         tx.error = e.message
         incoming.remove(id)
       }
+      runCatching { tx.sink.abort() }
       safeSend(WireFrame(FrameType.FILE_REJECT, SessionMessages.fileReject(id, ErrorCode.INTERNAL_ERROR)))
       raiseUpdate(tx)
       raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, e.message ?: "failed"))
@@ -287,13 +292,7 @@ class TransferManager(
       it.completion.complete(TransferResult.cancelled())
     }
     incomingTx?.let {
-      val stream = synchronized(lock) {
-        val s = it.stream
-        it.stream = null
-        s
-      }
-      runCatching { stream?.close() }
-      it.partial.delete()
+      it.sink.abort()
       raiseUpdate(it)
       raiseComplete(it, TransferResult.cancelled())
     }
@@ -334,21 +333,15 @@ class TransferManager(
     }
     for (tx in stalledIncoming) {
       var claimed = false
-      val stream = synchronized(lock) {
+      synchronized(lock) {
         if (incoming.remove(tx.id) != null) {
           claimed = true
           tx.status = TransferStatus.FAILED
           tx.error = "stalled"
-          val s = tx.stream
-          tx.stream = null
-          s
-        } else {
-          null
         }
       }
       if (!claimed) continue
-      runCatching { stream?.close() }
-      tx.partial.delete()
+      runCatching { tx.sink.abort() }
       safeSend(WireFrame(FrameType.CANCEL, SessionMessages.cancel(tx.id, "stalled")))
       raiseUpdate(tx)
       raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, "Transfer stalled."))
@@ -378,19 +371,28 @@ class TransferManager(
           ""
         }
         if (rejectCode == 0) {
-          downloadDirectory.mkdirs()
-          val finalFile = FileNameSanitizer.uniqueFile(downloadDirectory, name)
-          val entry = IncomingTx(
-            id = offer.transferId,
-            name = name,
-            size = offer.size,
-            sha = offer.sha256,
-            partial = File(finalFile.path + ".partial"),
-            finalFile = finalFile,
-          )
-          incoming[entry.id] = entry
-          undecided++
-          tx = entry
+          // One sink per transfer: the destination is allocated now (so a duplicate name
+          // gets a distinct name) but stays invisible until the digest is verified.
+          val sink = try {
+            storage.createSink(name)
+          } catch (e: Exception) {
+            rejectCode = ErrorCode.INTERNAL_ERROR
+            null
+          }
+          if (sink == null) {
+            rejectCode = ErrorCode.INTERNAL_ERROR
+          } else {
+            val entry = IncomingTx(
+              id = offer.transferId,
+              name = name,
+              size = offer.size,
+              sha = offer.sha256,
+              sink = sink,
+            )
+            incoming[entry.id] = entry
+            undecided++
+            tx = entry
+          }
         }
       }
     }
@@ -429,7 +431,7 @@ class TransferManager(
     val tx: IncomingTx
     synchronized(lock) {
       tx = incoming[id] ?: return
-      if (tx.status != TransferStatus.ACTIVE || tx.stream == null) return
+      if (tx.status != TransferStatus.ACTIVE) return
       if (index != tx.nextIndex) {
         throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Out-of-order file data.")
       }
@@ -438,7 +440,9 @@ class TransferManager(
       }
     }
 
-    tx.stream?.write(data)
+    // Written and hashed in the same pass: no second read of a multi-hundred-MB file.
+    tx.sink.write(data, 0, data.size)
+    tx.digest.update(data, 0, data.size)
 
     var sendAck = false
     synchronized(lock) {
@@ -470,12 +474,9 @@ class TransferManager(
   private fun handleComplete(frame: WireFrame) {
     val id = SessionMessages.parseU32(frame.payload)
     val tx: IncomingTx
-    val stream: BufferedOutputStream?
     synchronized(lock) {
       tx = incoming[id] ?: return
       if (tx.status != TransferStatus.ACTIVE) return
-      stream = tx.stream
-      tx.stream = null
       if (tx.received != tx.size) {
         tx.status = TransferStatus.FAILED
         tx.error = "size mismatch"
@@ -483,35 +484,46 @@ class TransferManager(
       }
     }
 
-    runCatching { stream?.close() }
-
     if (tx.status == TransferStatus.FAILED) {
-      tx.partial.delete()
+      runCatching { tx.sink.abort() }
       safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.SIZE_EXCEEDED, "size mismatch")))
       raiseUpdate(tx)
       raiseComplete(tx, TransferResult.fail(ErrorCode.SIZE_EXCEEDED, "size mismatch"))
       return
     }
 
-    val actual = tx.partial.inputStream().use { digest(it) }
+    // Digest was accumulated while streaming; only compare now.
+    val actual = tx.digest.digest()
     if (!MessageDigest.isEqual(actual, tx.sha)) {
-      tx.partial.delete()
       synchronized(lock) {
         tx.status = TransferStatus.FAILED
         tx.error = "hash mismatch"
         incoming.remove(id)
       }
+      runCatching { tx.sink.abort() }
       safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.HASH_MISMATCH, "hash mismatch")))
       raiseUpdate(tx)
       raiseComplete(tx, TransferResult.fail(ErrorCode.HASH_MISMATCH, "hash mismatch"))
       return
     }
 
-    val finalPath = FileNameSanitizer.uniqueFile(downloadDirectory, tx.name)
-    if (!tx.partial.renameTo(finalPath)) {
-      tx.partial.copyTo(finalPath, overwrite = false)
-      tx.partial.delete()
+    // Verification passed: publish atomically. Until this call returns, no other app can
+    // see the file (MediaStore IS_PENDING on 29+, hidden .part on legacy).
+    val saved = try {
+      tx.sink.finish()
+    } catch (e: Exception) {
+      synchronized(lock) {
+        tx.status = TransferStatus.FAILED
+        tx.error = e.message ?: "could not save"
+        incoming.remove(id)
+      }
+      runCatching { tx.sink.abort() }
+      safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, false, ErrorCode.INTERNAL_ERROR, "could not save")))
+      raiseUpdate(tx)
+      raiseComplete(tx, TransferResult.fail(ErrorCode.INTERNAL_ERROR, e.message ?: "could not save"))
+      return
     }
+
     synchronized(lock) {
       tx.status = TransferStatus.COMPLETED
       tx.received = tx.size
@@ -519,7 +531,7 @@ class TransferManager(
     }
     safeSend(WireFrame(FrameType.FILE_RESULT, SessionMessages.fileResult(id, true, 0, "complete")))
     raiseUpdate(tx)
-    raiseComplete(tx, TransferResult.success(finalPath.path, tx.size))
+    raiseComplete(tx, TransferResult.saved(saved))
   }
 
   private fun handleResult(frame: WireFrame) {
@@ -554,13 +566,7 @@ class TransferManager(
       it.completion.complete(TransferResult.cancelled())
     }
     incomingTx?.let {
-      val stream = synchronized(lock) {
-        val s = it.stream
-        it.stream = null
-        s
-      }
-      runCatching { stream?.close() }
-      it.partial.delete()
+      it.sink.abort()
       raiseUpdate(it)
       raiseComplete(it, TransferResult.cancelled())
     }
@@ -653,8 +659,7 @@ class TransferManager(
       tx.completion.complete(TransferResult.cancelled())
     }
     for (tx in incomingCopy) {
-      runCatching { tx.stream?.close() }
-      tx.partial.delete()
+      runCatching { tx.sink.abort() }
     }
   }
 

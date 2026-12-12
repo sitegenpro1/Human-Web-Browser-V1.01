@@ -13,6 +13,11 @@ import expo.modules.humanbridgeclient.protocol.Limits
 import expo.modules.humanbridgeclient.session.BridgeSession
 import expo.modules.humanbridgeclient.session.TransferResult
 import expo.modules.humanbridgeclient.session.TransferSnapshot
+import expo.modules.humanbridgeclient.storage.HWB_LOCATION
+import expo.modules.humanbridgeclient.storage.ReceivedFileStorage
+import expo.modules.humanbridgeclient.storage.ReceivedFileStorageFactory
+import expo.modules.humanbridgeclient.storage.openReceivedFile as openSavedFile
+import expo.modules.humanbridgeclient.storage.shareReceivedFile as shareSavedFile
 import expo.modules.humanbridgeclient.trust.TrustedDeviceStore
 import expo.modules.humanbridgeclient.util.FileNameSanitizer
 import expo.modules.kotlin.modules.Module
@@ -52,6 +57,12 @@ class HumanBridgeClientModule : Module() {
   private val downloadDir: File by lazy {
     val ctx = requireNotNull(appContext.reactContext).applicationContext
     File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "HumanBridge").apply { mkdirs() }
+  }
+
+  /** Public Downloads backend: MediaStore on API 29+, legacy external storage below. */
+  private val storage: ReceivedFileStorage by lazy {
+    val ctx = requireNotNull(appContext.reactContext).applicationContext
+    ReceivedFileStorageFactory.create(ctx)
   }
 
   override fun definition() = ModuleDefinition {
@@ -156,7 +167,7 @@ class HumanBridgeClientModule : Module() {
         isPc = false,
         remoteName = qr.host,
         remoteAddress = qr.ip,
-        downloadDirectory = downloadDir,
+        storage = storage,
         onClosed = { reason, transient ->
           // Single-session invariant: only one live session exists at a time, so clearing
           // the ref is safe (startPairing refuses to start while one is active).
@@ -192,6 +203,7 @@ class HumanBridgeClientModule : Module() {
         }
 
         override fun onTransferComplete(snapshot: TransferSnapshot, result: TransferResult) {
+          val saved = result.saved
           sendEvent(
             "onTransferComplete",
             mapOf(
@@ -201,6 +213,13 @@ class HumanBridgeClientModule : Module() {
               "message" to result.message,
               "finalPath" to result.finalPath,
               "bytes" to result.bytes,
+              // Public destination metadata — null unless the file was verified and published.
+              "contentUri" to saved?.contentUri,
+              "displayName" to saved?.displayName,
+              "mimeType" to saved?.mimeType,
+              "size" to saved?.size,
+              "relativePath" to (saved?.relativePath ?: HWB_LOCATION),
+              "fullLocation" to saved?.fullLocation,
             ),
           )
         }
@@ -316,6 +335,33 @@ class HumanBridgeClientModule : Module() {
 
     Function("isConnected") {
       sessionRef.get()?.isClosed == false
+    }
+
+    /**
+     * Whether received files can be written to the public Downloads folder.
+     * False only on API 24–28 with WRITE_EXTERNAL_STORAGE denied; the UI must then ask
+     * for the permission instead of silently falling back to app-private storage.
+     */
+    Function("isReceiveStorageReady") {
+      storage.isReady()
+    }
+
+    /** Deletes partial/pending records left by a crash. Safe to call on every screen open. */
+    Function("cleanupStaleReceives") {
+      runCatching { storage.cleanupStale() }
+      Unit
+    }
+
+    /** Opens a received file. Returns ok | no_app | invalid. */
+    Function("openReceivedFile") { uri: String, mimeType: String ->
+      val ctx = requireNotNull(appContext.reactContext).applicationContext
+      openSavedFile(ctx, uri, mimeType)
+    }
+
+    /** Shares a received file through the system share sheet. Returns ok | no_app | invalid. */
+    Function("shareReceivedFile") { uri: String, mimeType: String ->
+      val ctx = requireNotNull(appContext.reactContext).applicationContext
+      shareSavedFile(ctx, uri, mimeType)
     }
   }
 

@@ -98,9 +98,22 @@ export type TransferCompleteEvent = {
   ok: boolean;
   code: number;
   message: string;
+  /** `content://` URI, or null when the file was not saved. */
   finalPath?: string | null;
   bytes: number;
+  /** Present only when the file was verified and published to Downloads. */
+  contentUri?: string | null;
+  displayName?: string | null;
+  mimeType?: string | null;
+  size?: number | null;
+  /** Folder label, e.g. `Downloads/HWB Link`. */
+  relativePath?: string | null;
+  /** Full location, e.g. `Downloads/HWB Link/report.pdf`. */
+  fullLocation?: string | null;
 };
+
+/** Result of an Open/Share action from the native module. */
+export type FileActionResult = "ok" | "no_app" | "invalid";
 
 export type IdleWarningEvent = {
   seconds: number;
@@ -136,6 +149,12 @@ declare class HumanBridgeClientNativeModule extends NativeModule<HumanBridgeEven
   acceptFile(id: number): void;
   rejectFile(id: number): void;
   cancelTransfer(id: number): void;
+  /** False only on API 24–28 with WRITE_EXTERNAL_STORAGE denied. */
+  isReceiveStorageReady(): boolean;
+  /** Deletes partial/pending records left behind by a crash. */
+  cleanupStaleReceives(): void;
+  openReceivedFile(uri: string, mimeType: string): FileActionResult;
+  shareReceivedFile(uri: string, mimeType: string): FileActionResult;
 }
 
 let nativeModule: HumanBridgeClientNativeModule | null = null;
