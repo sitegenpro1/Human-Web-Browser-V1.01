@@ -114,3 +114,28 @@ install. Reinstalling the app is the cleanest way to see it again.
 - No user IDs, no custom user properties, no advertising ID access.
 - No automatic screen tracking (Android does not report screens unless the app
   calls `setCurrentScreen`, which it does not — this prevents URL leakage).
+
+## 7. Advertising ID and the manifest
+
+`firebase-analytics` pulls Play Services measurement, which declares three
+advertising-ID permissions in its own manifest:
+
+```
+com.google.android.gms.permission.AD_ID
+android.permission.ACCESS_ADSERVICES_ATTRIBUTION
+android.permission.ACCESS_ADSERVICES_AD_ID
+```
+
+This app has no ads and never reads an advertising ID, so
+`plugins/withStripUnusedPermissions.js` removes all three from the merged
+manifest with `tools:node="remove"`, and the analytics module manifest also sets:
+
+```xml
+<meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+<meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+<meta-data android:name="google_analytics_default_allow_ad_user_data" android:value="false" />
+```
+
+That keeps the Play data-safety declaration honest: no advertising ID, no ad
+personalisation. `WAKE_LOCK` and `ACCESS_NETWORK_STATE` remain — they come from
+Firebase and are needed to batch and upload events.
