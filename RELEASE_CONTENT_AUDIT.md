@@ -149,6 +149,29 @@ clean.
 | Bundle string scan | 0 hits for every removed string |
 | Kotlin compile | not run in this task (no JDK; requires an EAS build) |
 
+## Release candidate verification
+
+APK `artifacts/mobile/hwb-link-rc1.apk`, EAS build `8a27050f`, commit `98a28b6`.
+
+| Property | Result |
+|---|---|
+| Size / SHA-256 | 92,880,683 bytes / `C7A465D3AB48A7EBFC06601B66DE73FFAA79BC75E06E6541134D94E74F920191` |
+| versionCode / versionName | 2 / 1.0.0 |
+| `debuggable` | absent |
+| Requested permissions (11) | COARSE+FINE_LOCATION, CAMERA, INTERNET, ACCESS_NETWORK_STATE, READ/WRITE_EXTERNAL_STORAGE (maxSdk 32), USE_BIOMETRIC, USE_FINGERPRINT, VIBRATE, own DYNAMIC_RECEIVER permission |
+| `SYSTEM_ALERT_WINDOW` | **not requested** |
+| `DUMP` | **not requested** (a library component still names it as the permission callers need, which is inert) |
+| `RECORD_AUDIO` | **not requested** |
+| `ExpoDevLauncher` in dex | 0 |
+| `replit` in `assets/app.config` | absent |
+| Bundle strings | 0 for Replit, Buildathon, MVP v1, Waitlist, Monetization, Copy diagnostics, Human Bridge, Demo Data, private relay |
+| `HWB Link` in bundle | 18 |
+| Functionality strings | Incoming file, File received successfully, Saved to Downloads / HWB Link, Pairing successful all present |
+
+The permission set was read by parsing the binary manifest's `uses-permission`
+elements, not by scanning the string pool — the string pool also contains
+component-level `android:permission` attributes that are not requests.
+
 ## Still open
 
 1. E6 — the 96.9 MB `HumanWebBrowser-v1.0.1.apk` in public git history.
