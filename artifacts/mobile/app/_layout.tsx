@@ -50,8 +50,6 @@ function RootLayoutNav() {
     <Stack screenOptions={{ headerBackTitle: "Back" }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="settings" options={{ title: "Settings", presentation: "card" }} />
-      <Stack.Screen name="demo" options={{ title: "Demo", presentation: "card" }} />
-      <Stack.Screen name="waitlist" options={{ title: "Waitlist & Pricing", presentation: "card" }} />
       <Stack.Screen name="about" options={{ title: "About & Manifesto", presentation: "card" }} />
       <Stack.Screen name="tabs-overview" options={{ headerShown: false, presentation: "modal" }} />
       <Stack.Screen name="bookmarks" options={{ headerShown: false, presentation: "modal" }} />

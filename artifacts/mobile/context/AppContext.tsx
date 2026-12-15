@@ -10,7 +10,6 @@ import React, {
 import { generateId } from "@/lib/generateId";
 import { normalizeDomain } from "@/lib/normalizeDomain";
 import { canReport, recordReport } from "@/lib/reportLimits";
-import { SEED_REPUTATIONS } from "@/lib/seedData";
 import {
   DomainReputation,
   DomainRiskTier,
@@ -39,7 +38,6 @@ export type UserSettings = {
   defaultSearchEngine: SearchEngine;
   strictMode: boolean;
   openInNewTab: boolean;
-  demoDataEnabled: boolean;
   theme: ThemeMode;
 };
 
@@ -47,7 +45,6 @@ const DEFAULT_SETTINGS: UserSettings = {
   defaultSearchEngine: "google_web",
   strictMode: false,
   openInNewTab: true,
-  demoDataEnabled: true,
   theme: "dark",
 };
 
@@ -56,7 +53,6 @@ const KEYS = {
   reports: "hwb_reports_v1",
   blockedDomains: "hwb_blocked_domains_v1",
   trustedDomains: "hwb_trusted_domains_v1",
-  waitlist: "hwb_waitlist_v1",
   reporterId: "hwb_reporter_id_v1",
 } as const;
 
@@ -76,8 +72,6 @@ type AppContextValue = {
   trustedDomains: string[];
   addTrustedDomain: (domain: string) => Promise<void>;
   removeTrustedDomain: (domain: string) => Promise<void>;
-  waitlistEmails: string[];
-  addWaitlistEmail: (email: string) => Promise<boolean>;
   reporterId: string;
   getDomainReputation: (domain: string) => DomainReputation;
   exportData: () => string;
@@ -96,19 +90,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [reports, setReports] = useState<Report[]>([]);
   const [blockedDomains, setBlockedDomains] = useState<string[]>([]);
   const [trustedDomains, setTrustedDomains] = useState<string[]>([]);
-  const [waitlistEmails, setWaitlistEmails] = useState<string[]>([]);
   const [reporterId, setReporterId] = useState<string>("");
   const [aiHiddenCount, setAiHiddenCount] = useState(0);
 
   useEffect(() => {
     async function load() {
       try {
-        const [s, r, bd, td, wl, rid, aic] = await Promise.all([
+        const [s, r, bd, td, rid, aic] = await Promise.all([
           safeGet<UserSettings>(KEYS.settings, DEFAULT_SETTINGS),
           safeGet<Report[]>(KEYS.reports, []),
           safeGet<string[]>(KEYS.blockedDomains, []),
           safeGet<string[]>(KEYS.trustedDomains, []),
-          safeGet<string[]>(KEYS.waitlist, []),
           safeGet<string>(KEYS.reporterId, ""),
           safeGet<number>("hwb_ai_hidden_count_v1", 0),
         ]);
@@ -117,7 +109,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setReports(Array.isArray(r) ? r : []);
         setBlockedDomains(Array.isArray(bd) ? bd : []);
         setTrustedDomains(Array.isArray(td) ? td : []);
-        setWaitlistEmails(Array.isArray(wl) ? wl : []);
 
         setAiHiddenCount(typeof aic === "number" ? aic : 0);
 
@@ -218,32 +209,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const addWaitlistEmail = useCallback(async (email: string) => {
-    const trimmed = email.trim().toLowerCase();
-    if (!trimmed || !trimmed.includes("@")) return false;
-    setWaitlistEmails((prev) => {
-      if (prev.includes(trimmed)) return prev;
-      const next = [trimmed, ...prev];
-      safeSet(KEYS.waitlist, next);
-      return next;
-    });
-    return true;
-  }, []);
-
   const getDomainReputation = useCallback(
     (domain: string): DomainReputation => {
       const localReports = reports.filter((r) => r.domain === domain);
-      const seedRep = settings.demoDataEnabled
-        ? SEED_REPUTATIONS.find((r) => r.domain === domain)
-        : undefined;
 
       const counts = emptyCategoryCounts();
-
-      if (seedRep) {
-        for (const cat of Object.keys(seedRep.categoryCounts) as ReportCategory[]) {
-          counts[cat] = seedRep.categoryCounts[cat];
-        }
-      }
 
       for (const r of localReports) {
         if (r.category in counts) {
@@ -256,14 +226,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const riskScore = computeRiskScore(counts);
       const tier = computeTier(riskScore, totalReports);
 
-      const seedUnique = seedRep?.uniqueReporterEstimate ?? 0;
-      const localUnique = new Set(localReports.map((r) => r.reporterLocalId)).size;
-      const uniqueReporterEstimate = seedUnique + localUnique;
+      const uniqueReporterEstimate = new Set(localReports.map((r) => r.reporterLocalId)).size;
 
-      const allDates = [
-        seedRep?.lastReportedAt,
-        ...localReports.map((r) => r.createdAt),
-      ].filter(Boolean) as string[];
+      const allDates = localReports.map((r) => r.createdAt);
       const lastReportedAt = allDates.length > 0
         ? allDates.sort().reverse()[0]
         : undefined;
@@ -278,7 +243,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         lastReportedAt,
       };
     },
-    [reports, settings.demoDataEnabled]
+    [reports]
   );
 
   const exportData = useCallback((): string => {
@@ -325,23 +290,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setReports([]);
     setBlockedDomains([]);
     setTrustedDomains([]);
-    setWaitlistEmails([]);
     await Promise.all([
       safeSet(KEYS.settings, DEFAULT_SETTINGS),
       safeSet(KEYS.reports, []),
       safeSet(KEYS.blockedDomains, []),
       safeSet(KEYS.trustedDomains, []),
-      safeSet(KEYS.waitlist, []),
     ]);
   }, []);
 
   const totalWarnedDomains = React.useMemo(() => {
-    const domains = new Set([
-      ...reports.map((r) => r.domain),
-      ...(settings.demoDataEnabled ? SEED_REPUTATIONS.map((r) => r.domain) : []),
-    ]);
-    return domains.size;
-  }, [reports, settings.demoDataEnabled]);
+    return new Set(reports.map((r) => r.domain)).size;
+  }, [reports]);
 
   const value: AppContextValue = {
     isLoading,
@@ -355,8 +314,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     trustedDomains,
     addTrustedDomain,
     removeTrustedDomain,
-    waitlistEmails,
-    addWaitlistEmail,
     reporterId,
     getDomainReputation,
     exportData,

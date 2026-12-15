@@ -20,7 +20,7 @@ class QrParserTest {
   private val now = 1_700_000_000L
 
   private fun validQr(
-    ip: String = "192.168.100.6",
+    ip: String = "192.168.0.42",
     port: Int = 51234,
     exp: Long = now + 90,
     sid: String = "a".repeat(32),

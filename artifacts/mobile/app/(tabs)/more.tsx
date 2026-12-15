@@ -21,8 +21,6 @@ const MENU: Array<{ label: string; desc: string; icon: any; href: string }> = [
   { label: "Settings", desc: "Engine, strict mode, theme", icon: "settings", href: "/settings" },
   { label: "Human Bridge", desc: "Pair with your PC securely", icon: "smartphone", href: "/human-bridge" },
   { label: "Export / Import Data", desc: "Backup or restore all your data", icon: "download", href: "/data-export" },
-  { label: "Demo", desc: "See the full product story", icon: "play-circle", href: "/demo" },
-  { label: "Waitlist & Pricing", desc: "Join for early access", icon: "star", href: "/waitlist" },
   { label: "About & Manifesto", desc: "Why the human web matters", icon: "info", href: "/about" },
   { label: "Privacy Policy", desc: "How we handle your data", icon: "shield", href: "/privacy" },
 ];
@@ -205,7 +203,7 @@ export default function MoreScreen() {
       <View style={[styles.versionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.versionName, { color: colors.foreground }]}>Human Web Browser</Text>
         <Text style={[styles.versionInfo, { color: colors.mutedForeground }]}>
-          MVP v1.0 · Replit Buildathon 2026
+          Version 1.0.0
         </Text>
         <Text style={[styles.versionTag, { color: colors.mutedForeground }]}>
           Local-first · No AI APIs · No scraping

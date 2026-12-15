@@ -22,11 +22,11 @@ const PRINCIPLES: Principle[] = [
   },
   {
     title: "We do not scrape.",
-    body: "We do not intercept Google results. We do not inject scripts into other sites. We are a search launcher and domain reputation prototype — not a browser extension or proxy.",
+    body: "We do not intercept Google results. We do not inject scripts into other sites. We hand your search to Google in Web Mode and stay out of the page — we are not a browser extension and not a proxy.",
   },
   {
     title: "Local-first and privacy-conscious.",
-    body: "All reports, blocklists, and settings are stored on your device in this MVP. Nothing is sent to a server. You can export and delete your data at any time. We earn trust before asking for it.",
+    body: "All reports, blocklists, and settings are stored on your device. Nothing is sent to a server. You can export and delete your data at any time. We earn trust before asking for it.",
   },
   {
     title: "Community over authority.",
@@ -68,12 +68,9 @@ export default function AboutScreen() {
         <View style={[styles.roadmapCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.roadmapTitle, { color: colors.foreground }]}>Future Roadmap</Text>
           {[
-            "Android WebView app",
-            "Browser extension",
-            "Cloudflare Worker + D1 backend",
+            "Browser extension for desktop",
             "Synced community blocklists",
-            "Family profiles & Elder Safety Mode",
-            "Research Mode for journalists",
+            "Elder Safety Mode for family devices",
             "Public reputation API",
           ].map((item) => (
             <View key={item} style={styles.roadmapRow}>
@@ -85,7 +82,6 @@ export default function AboutScreen() {
 
         <View style={[styles.closingCard, { backgroundColor: colors.secondary }]}>
           <Text style={[styles.closingText, { color: colors.mutedForeground }]}>
-            Built during the Replit 24-hour Buildathon, 2026.{"\n"}
             Local-first. No paid APIs. No scraping. No backend.
           </Text>
         </View>

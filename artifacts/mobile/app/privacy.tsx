@@ -21,17 +21,22 @@ const SECTIONS = [
   {
     title: "Data We Do NOT Collect",
     body:
-      "• Browsing history or URLs visited\n• Search queries\n• Passwords or credentials stored in the vault\n• Bookmarks or research notes\n• Device identifiers or location\n• Crash reports or analytics",
+      "• Browsing history or URLs visited\n• Search queries\n• Passwords or credentials stored in the vault\n• Bookmarks or research notes\n• Device identifiers\n• Crash reports or analytics",
   },
   {
     title: "What Stays on Your Device",
     body:
-      "All app data is stored locally using your device's secure storage (Expo SecureStore for sensitive items, AsyncStorage for general data). Uninstalling the app permanently deletes all stored data.",
+      "All app data is stored locally in your device's own storage. Uninstalling the app permanently deletes all stored data.",
   },
   {
     title: "Domain Reputation Scoring",
     body:
       "Domain scores are calculated entirely on-device using built-in heuristics. No URLs are sent to external servers. The app does not use third-party reputation APIs that would expose your browsing habits.",
+  },
+  {
+    title: "Location",
+    body:
+      "The home screen can show local weather. If you allow location access, your approximate coordinates are sent to Open-Meteo (open-meteo.com) to fetch the forecast. Coordinates are not stored by us and are not linked to your identity. Denying location simply hides the weather.",
   },
   {
     title: "Network Requests",
@@ -41,7 +46,7 @@ const SECTIONS = [
   {
     title: "Third-Party Services",
     body:
-      "This app does not integrate any advertising networks, analytics SDKs, crash reporting tools, or social login providers. There are no third-party trackers embedded in the application.",
+      "There are no advertising networks, analytics SDKs, crash reporting tools or social login providers in this app.\n\nThree optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• ipify — returns your public IP address so Settings can display it.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct Human Bridge text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries, or file contents.",
   },
   {
     title: "Children's Privacy",

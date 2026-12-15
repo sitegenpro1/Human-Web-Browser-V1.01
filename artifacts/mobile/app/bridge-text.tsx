@@ -1,5 +1,5 @@
 /**
- * HUMAN BRIDGE - STAGE 1 (text only)
+ * HUMAN BRIDGE - direct text bridge
  *
  * PC <-> Android text over an RTCDataChannel, signalled by manual
  * copy/paste. There is no server, no domain, no database and no cloud storage.
@@ -7,9 +7,8 @@
  * Isolation contract:
  *  - New file. No existing screen, context, navigator or component is
  *    imported for behaviour, and none is modified.
- *  - Not wired into public navigation. Expo Router registers the route from
- *    the filename alone; nothing in the UI links to it.
- *  - No camera, no QR, no file transfer, no new dependency, no native module.
+ *  - Reached only from the Human Bridge screen's sharing section.
+ *  - No camera, no QR, no new dependency, no native module.
  *  - The bridge runs inside its own WebView, so the browser engine's WebView,
  *    cookies, storage, tabs, downloads and history are never touched.
  *  - Message text is held in React state for display only. Nothing is
@@ -39,7 +38,7 @@ import { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import WebView, { WebViewMessageEvent } from "react-native-webview";
 
-import { BRIDGE_HTML, BRIDGE_HTML_SHA256 } from "@/components/bridge/HostHtml";
+import { BRIDGE_HTML } from "@/components/bridge/HostHtml";
 import { SharingPanel } from "@/components/bridge/SharingPanel";
 import {
   dropPayload,
@@ -96,11 +95,6 @@ function clock(ts: number): string {
 function shortFp(fp: Fingerprint | null): string {
   if (!fp || !fp.value) return "none yet";
   return fp.algorithm + ":" + fp.value.slice(0, 23) + "...";
-}
-
-function fullFp(fp: Fingerprint | null): string {
-  if (!fp || !fp.value) return "\u2014";
-  return fp.algorithm + " " + fp.value;
 }
 
 function byteLength(text: string): number {
@@ -515,7 +509,7 @@ export default function BridgeTextScreen() {
     const text = draft;
     if (!text.length) return;
     if (byteLength(text) > MAX_TEXT) {
-      setNotice("Message is larger than the 32 KB Stage 1 limit.");
+      setNotice("Message is larger than the 32 KB limit.");
       return;
     }
     try {
@@ -614,34 +608,6 @@ export default function BridgeTextScreen() {
     }
   }, [pushLog]);
 
-  const copyDiagnostics = useCallback(async () => {
-    const lines: string[] = [];
-    lines.push("HUMAN BRIDGE STAGE 1 \u00b7 ANDROID DIAGNOSTICS");
-    lines.push("time: " + new Date().toISOString());
-    lines.push("state: " + session);
-    lines.push("mode: " + mode + (mode === "stun" ? " (" + STUN_URL + ")" : " (no STUN, no TURN)"));
-    lines.push("label: " + label);
-    lines.push("remote label: " + String(remoteLabel));
-    lines.push("local fingerprint: " + fullFp(localFp));
-    lines.push("remote fingerprint: " + fullFp(remoteFp));
-    lines.push("dtls state: " + String(dtls?.state));
-    lines.push("dtls cipher: " + String(dtls?.cipher));
-    lines.push("candidate pair: " + JSON.stringify(pair));
-    lines.push("ice / connection: " + JSON.stringify(ice));
-    lines.push("sent / received: " + String(counts.sent) + " / " + String(counts.received));
-    lines.push("out code chars: " + String(outCode.length));
-    lines.push("in code chars: " + String(inCode.length));
-    lines.push("host html sha256: " + BRIDGE_HTML_SHA256);
-    lines.push("");
-    lines.push("-- activity (metadata only) --");
-    for (const row of logs) lines.push(clock(row.at) + "  " + row.level.toUpperCase() + "  " + row.text);
-    try {
-      await Clipboard.setStringAsync(lines.join("\n"));
-      setNotice("Diagnostics copied to the clipboard.");
-    } catch {
-      setNotice("Could not write to the clipboard.");
-    }
-  }, [counts, dtls, ice, inCode, label, localFp, logs, mode, outCode, pair, remoteFp, remoteLabel, session]);
 
   const clearChat = useCallback(() => {
     setMessages([]);
@@ -676,19 +642,6 @@ export default function BridgeTextScreen() {
 
   const draftBytes = byteLength(draft);
 
-  const diagnosticsPreview = useMemo(() => {
-    const lines = [
-      "state=" + session + " mode=" + mode + " role=" + (session === "offering" ? "offerer" : session === "answering" ? "answerer" : "idle"),
-      "local fp: " + shortFp(localFp),
-      "remote fp: " + shortFp(remoteFp),
-      "dtls: " + String(dtls?.state) + " / " + String(dtls?.cipher),
-      "pair: " + (pair ? pair.state + " local=" + String(pair.localType) + " remote=" + String(pair.remoteType) : "n/a"),
-      "ice: " + (ice.ice ?? "n/a") + " conn: " + (ice.conn ?? "n/a"),
-      "sent/received: " + counts.sent + "/" + counts.received,
-      "host: " + BRIDGE_HTML_SHA256.slice(0, 16),
-    ];
-    return lines.join("\n");
-  }, [counts, dtls, ice, localFp, mode, pair, remoteFp, session]);
 
   return (
     <>
@@ -704,10 +657,11 @@ export default function BridgeTextScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={[styles.card, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "40" }]}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Text bridge · stage 1</Text>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Direct text bridge</Text>
             <Text style={[styles.cardBody, { color: colors.mutedForeground }]}>
-              Peer-to-peer text between this app and HumanBridge.html on a PC. Signalling is manual copy/paste,
-              so nothing is uploaded anywhere. Messages travel over an encrypted WebRTC DataChannel.
+              Peer-to-peer text between this phone and Human Bridge on your PC. Signalling is manual
+              copy/paste, so nothing is uploaded anywhere. Messages travel over an encrypted WebRTC
+              DataChannel.
             </Text>
           </View>
 
@@ -910,20 +864,7 @@ export default function BridgeTextScreen() {
                 <Feather name="activity" size={12} color={colors.secondaryForeground} />
                 <Text style={[styles.buttonSmallText, { color: colors.secondaryForeground }]}>Refresh stats</Text>
               </Pressable>
-              <Pressable
-                onPress={copyDiagnostics}
-                style={({ pressed }) => [
-                  styles.buttonSmall,
-                  { backgroundColor: colors.secondary, borderColor: colors.border, borderWidth: 1, opacity: pressed ? 0.82 : 1 },
-                ]}
-              >
-                <Feather name="file-text" size={12} color={colors.secondaryForeground} />
-                <Text style={[styles.buttonSmallText, { color: colors.secondaryForeground }]}>Copy diagnostics</Text>
-              </Pressable>
             </View>
-            <Text style={[styles.diagPreview, { color: colors.mutedForeground }]} selectable>
-              {diagnosticsPreview}
-            </Text>
           </View>
 
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -1060,8 +1001,8 @@ export default function BridgeTextScreen() {
           </View>
 
           <Text style={[styles.finishNote, { color: colors.mutedForeground }]}>
-            Stage 1 carries text only. No files, no camera, no QR, no server. Browser, search, AI blocking,
-            incognito, tabs and downloads are untouched.
+            This screen carries text only. File transfer from your PC is handled by the paired
+            Human Bridge session.
           </Text>
 
           {hostError ? (
@@ -1158,9 +1099,8 @@ const styles = StyleSheet.create({
   spaced: { marginTop: 12 },
   codeBox: { borderWidth: 1, borderRadius: 9, padding: 8, maxHeight: 110, marginTop: 4 },
   codeText: { fontSize: 9, lineHeight: 13 },
-  diagPreview: { fontSize: 9, lineHeight: 13, marginTop: 10 },
-  chatBox: { borderWidth: 1, borderRadius: 10, maxHeight: 280, marginTop: 6 },
   chatContent: { padding: 10, gap: 8 },
+  chatBox: { borderWidth: 1, borderRadius: 10, maxHeight: 280, marginTop: 6 },
   bubble: { maxWidth: "82%", borderWidth: 1, borderRadius: 11, paddingHorizontal: 11, paddingVertical: 8 },
   bubbleText: { fontSize: 13, lineHeight: 18 },
   bubbleMeta: { fontSize: 9, lineHeight: 12, marginTop: 5 },

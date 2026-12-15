@@ -179,7 +179,8 @@ function Success({ colors, host, onDone }: { colors: ReturnType<typeof useColors
         <View style={[styles.note, { backgroundColor: colors.muted }]}>
           <Feather name="info" size={14} color={colors.mutedForeground} />
           <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-            Phase 1 closes the secure session right after pairing. This PC is saved for future connection features — no live session is open yet.
+            Files and text travel directly between this phone and your PC, over the same encrypted
+            connection. Nothing passes through a server.
           </Text>
         </View>
       </View>

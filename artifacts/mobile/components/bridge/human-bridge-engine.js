@@ -1,5 +1,5 @@
 /**
- * HUMAN BRIDGE - shared session engine (Stage 1)
+ * HUMAN BRIDGE - shared session engine
  *
  * One protocol implementation, embedded into both the Android bridge document
  * and the standalone PC companion HTML, so both clients speak byte-identical
@@ -9,7 +9,7 @@
  * scripts/generate-human-bridge.js and unit-tested directly in Node against a
  * mock RTCPeerConnection.
  *
- * STAGE 1 SCOPE
+ * SCOPE
  *  - Manual offer/answer exchange through copy/paste (no server of any kind).
  *  - ICE gathering is awaited before SDP export (hard timeout, then partial).
  *  - Two modes: "direct" (iceServers: [], same network) and "stun" (one
@@ -834,7 +834,7 @@ function createHumanBridge(options) {
       "Exported " + kind + " code (" + String(code.length) + " chars): " + String(candidates.count) +
         " ICE candidate(s), " + String(candidates.mdns) + " mDNS, " + String(candidates.relay) + " relay"
     );
-    if (candidates.relay > 0) log("warn", "A relay candidate appeared; Stage 1 expects host candidates only");
+    if (candidates.relay > 0) log("warn", "A relay candidate appeared; this bridge expects host candidates only");
     if (candidates.count === 0) log("warn", "No ICE candidates in the SDP; the peer will not be reachable");
     return code;
   }
@@ -927,7 +927,7 @@ function createHumanBridge(options) {
     var value = String(text == null ? "" : text);
     if (!value.length) throw new Error("Message is empty.");
     if (hbUtf8Bytes(value).length > HB_MAX_TEXT) {
-      throw new Error("Message is larger than the " + Math.round(HB_MAX_TEXT / 1024) + " KB Stage 1 limit.");
+      throw new Error("Message is larger than the " + Math.round(HB_MAX_TEXT / 1024) + " KB limit.");
     }
     if (!channel || channel.readyState !== "open") throw new Error("Not connected yet - wait until the status reads Connected.");
     var id = "m" + String(++messageSeq);
