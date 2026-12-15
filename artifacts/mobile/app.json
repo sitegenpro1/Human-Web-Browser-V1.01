@@ -38,12 +38,7 @@
     },
     "plugins": [
       "expo-updates",
-      [
-        "expo-router",
-        {
-          "origin": "https://replit.com/"
-        }
-      ],
+      "expo-router",
       "expo-font",
       [
         "expo-splash-screen",
@@ -79,9 +74,6 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {
-        "origin": "https://replit.com/"
-      },
       "eas": {
         "projectId": "6385b510-7894-4821-a38e-21a352e2ab8a"
       }
