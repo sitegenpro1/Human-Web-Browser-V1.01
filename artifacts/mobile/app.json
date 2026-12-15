@@ -20,6 +20,7 @@
     },
     "android": {
       "package": "com.humanwebbrowser.app",
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#080810"

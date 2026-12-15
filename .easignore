@@ -25,6 +25,10 @@ attached_assets/
 /artifacts/api-server/
 /artifacts/mockup-sandbox/
 
+# Design references and architecture notes (root docs only; artifacts/mobile/docs
+# is inside the app and untouched by this rule)
+/docs/
+
 # Build outputs (any depth)
 dist/
 build/
