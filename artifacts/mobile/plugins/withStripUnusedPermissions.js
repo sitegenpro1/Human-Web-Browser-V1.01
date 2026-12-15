@@ -25,6 +25,14 @@ const PERMISSIONS_TO_REMOVE = [
   "android.permission.RECORD_AUDIO",
   "android.permission.SYSTEM_ALERT_WINDOW",
   "android.permission.DUMP",
+  // Firebase Analytics pulls Play Services measurement, which declares the
+  // advertising-ID permissions. This app never uses an advertising ID and the
+  // privacy policy says so, so the permissions are removed outright. Collection
+  // is additionally disabled by google_analytics_adid_collection_enabled=false
+  // in the analytics module manifest.
+  "com.google.android.gms.permission.AD_ID",
+  "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+  "android.permission.ACCESS_ADSERVICES_AD_ID",
 ];
 
 module.exports = function withStripUnusedPermissions(config) {
