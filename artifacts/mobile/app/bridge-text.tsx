@@ -645,7 +645,7 @@ export default function BridgeTextScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Human Bridge", headerBackTitle: "Back" }} />
+      <Stack.Screen options={{ title: "HWB Link", headerBackTitle: "Back" }} />
       <KeyboardAvoidingView
         style={[styles.flex, { backgroundColor: colors.background }]}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -659,7 +659,7 @@ export default function BridgeTextScreen() {
           <View style={[styles.card, { backgroundColor: colors.primary + "14", borderColor: colors.primary + "40" }]}>
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>Direct text bridge</Text>
             <Text style={[styles.cardBody, { color: colors.mutedForeground }]}>
-              Peer-to-peer text between this phone and Human Bridge on your PC. Signalling is manual
+              Peer-to-peer text between this phone and HWB Link on your PC. Signalling is manual
               copy/paste, so nothing is uploaded anywhere. Messages travel over an encrypted WebRTC
               DataChannel.
             </Text>
@@ -1002,7 +1002,7 @@ export default function BridgeTextScreen() {
 
           <Text style={[styles.finishNote, { color: colors.mutedForeground }]}>
             This screen carries text only. File transfer from your PC is handled by the paired
-            Human Bridge session.
+            HWB Link session.
           </Text>
 
           {hostError ? (

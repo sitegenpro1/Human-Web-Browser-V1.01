@@ -308,7 +308,7 @@ export function HumanBridgeSession({
             PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
             {
               title: "Allow saving files",
-              message: "Human Bridge needs this to save received files to Downloads / HWB Link.",
+              message: "HWB Link needs this to save received files to Downloads / HWB Link.",
               buttonPositive: "Allow",
               buttonNegative: "Cancel",
             },

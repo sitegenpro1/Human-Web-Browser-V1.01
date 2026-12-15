@@ -41,7 +41,7 @@ export function HumanBridgeQrScanner({ onScanned, onCancel }: Props) {
       if (!result.data.trim().startsWith("{")) {
         // Not JSON at all — an arbitrary QR (URL, other app's code). Reject fast.
         handled.current = true;
-        setScanError("That's not a Human Bridge QR code. Scan the pairing code shown on your PC.");
+        setScanError("That's not an HWB Link QR code. Scan the pairing code shown on your PC.");
         return;
       }
       handled.current = true;
@@ -80,7 +80,7 @@ export function HumanBridgeQrScanner({ onScanned, onCancel }: Props) {
         detail={
           permanentlyDenied
             ? "Camera access was previously denied. Enable it in Android Settings to scan the pairing QR code."
-            : "Human Bridge uses the camera only to scan the pairing QR code shown on your PC. It never records or uploads video."
+            : "HWB Link uses the camera only to scan the pairing QR code shown on your PC. It never records or uploads video."
         }
         colors={colors}
         onCancel={onCancel}
@@ -155,7 +155,7 @@ export function HumanBridgeQrScanner({ onScanned, onCancel }: Props) {
             <View style={[styles.corner, styles.br, { borderColor: detected ? colors.clean : colors.primary }]} />
           </View>
           <Text style={styles.instruction}>
-            {detected ? "QR detected — connecting…" : "Scan the QR code shown by Human Bridge on your PC"}
+            {detected ? "QR detected — connecting…" : "Scan the QR code shown by HWB Link on your PC"}
           </Text>
         </View>
 

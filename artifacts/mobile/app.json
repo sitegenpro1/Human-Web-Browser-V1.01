@@ -61,7 +61,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan Human Bridge pairing QR codes.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to scan HWB Link pairing QR codes.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }

@@ -39,11 +39,11 @@ export function checkHumanBridgeQr(raw: string, nowEpochSec = Math.floor(Date.no
   try {
     obj = JSON.parse(raw) as Record<string, unknown>;
   } catch {
-    return { ok: false, reason: "This isn't a Human Bridge QR code. Scan the pairing code shown on your PC." };
+    return { ok: false, reason: "This isn't an HWB Link QR code. Scan the pairing code shown on your PC." };
   }
 
   if (obj == null || typeof obj !== "object" || Array.isArray(obj)) {
-    return { ok: false, reason: "This isn't a Human Bridge QR code." };
+    return { ok: false, reason: "This isn't an HWB Link QR code." };
   }
 
   if (obj.v !== 1) {

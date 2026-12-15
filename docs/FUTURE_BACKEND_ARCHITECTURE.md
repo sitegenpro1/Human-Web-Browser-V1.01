@@ -3,10 +3,10 @@
 **Status:** planning document only. Nothing in this document is implemented, and no
 backend code, schema, endpoint or account exists today.
 
-**Scope:** the commercial layer around Human Web Browser — accounts, purchase,
-licensing, device management, release metadata and operations. It does **not** cover
-browsing (which stays on-device and direct) or Human Bridge file sharing (which stays
-on the local network, device to PC).
+**Scope:** the commercial layer around Human Web Browser — accounts, subscriptions,
+entitlements, device management, release metadata and operations. It does **not** cover
+browsing (which stays on-device and direct) or HWB Link file sharing (which stays on
+the local network, device to PC).
 
 ---
 
@@ -19,13 +19,13 @@ wrong regardless of how convenient it is:
    secret, no admin credential, no database credential, no API token with write
    access. The app may hold only a public client identifier and, after login, a
    user-scoped session token with narrow permissions.
-2. **Human Bridge never routes through the backend.** File and text transfer is
+2. **HWB Link never routes through the backend.** File and text transfer is
    PC-to-phone over the local network, over TLS pinned to the PC's certificate. The
    backend must not proxy, relay, log, or broker it. No TURN server, no signal
    server, no session store for transfers.
 3. **Browsing is not proxied.** No traffic inspection, no DNS logging, no URL
    collection. The privacy policy already promises this and it must stay true.
-4. **No purchase claims inside the app** before the purchase path exists end to end.
+4. **No subscription claims inside the app** before the billing path exists end to end.
    The app may show a price only when that price came from the server.
 
 ---
@@ -36,14 +36,14 @@ wrong regardless of how convenient it is:
 
 Reasons: anycast edge close to users, a small surface to operate, request-scoped
 secrets via bindings rather than files, and a first-class fit for the kind of
-traffic this needs (low volume, short requests, webhook receipt, license checks).
+traffic this needs (low volume, short requests, webhook receipt, entitlement checks).
 
 **Storage: not yet selected.** Candidates, to be decided during backend planning:
 
 | Need | Candidate | Note |
 |---|---|---|
-| Relational records (accounts, licenses, devices) | D1 (SQLite at edge) | Good fit for low write volume; check consistency expectations |
-| Fast key lookups (license key → license) | Workers KV | Eventually consistent; unsuitable as the only source of truth for activation |
+| Relational records (accounts, subscriptions, devices) | D1 (SQLite at edge) | Good fit for low write volume; check consistency expectations |
+| Fast entitlement lookups by account | Workers KV | Eventually consistent; unsuitable as the only source of truth for activation |
 | Per-account serialisation | Durable Objects | Use only if concurrent activation races actually appear |
 | Software downloads / release artifacts | R2 | Also the delivery path for the Windows companion |
 
@@ -58,32 +58,37 @@ correctness, and add the others only when a real requirement forces it.
 - Passwords hashed with a modern memory-hard function (Argon2id or scrypt);
   never stored or logged in plaintext.
 - Sessions: short-lived access token + rotating refresh token, revocable per device.
-- Account deletion must be real and must cascade: licenses revoked, devices
+- Account deletion must be real and must cascade: subscriptions cancelled, devices
   unbound, PII removed. The in-app "delete my data" path must also delete the
   server account.
 - No social login, no advertising identifier, no third-party analytics SDK.
 
 ---
 
-## 4. Purchase and entitlement
+## 4. Subscription and entitlement
 
-The commercial model is a **one-time lifetime purchase sold through our own
-website**. Not a subscription, not in-app billing.
+The commercial model is **free core browsing plus a monthly Premium subscription**,
+proposed at **$4.99 USD per month**, sold through our own website. Not in-app billing.
+No account is required for free browsing; an account exists only for Premium.
+
+Premium benefits are staged and must not be advertised before they ship: the future
+Virtual IP / privacy relay, unlimited monthly file sharing through HWB Link, and other
+approved features. The **2 GiB per-file** protocol limit is unchanged — it is a
+technical cap on a single file, not a monthly quota.
 
 ### 4.1 Flow
 
 ```
 App (no card fields)      Website (hosted checkout)        Backend
 ---------------------     ---------------------------      ---------------------------
-"Continue to checkout" ──▶ select product, pay ──────────▶ payment webhook
-                                                                  │ verify signature
-                                                                  │ verify amount + currency
-                                                                  │ idempotency by event id
-                                                                  ▼
-                                                          create entitlement
-                                                          issue license key
+"Continue to checkout" ──▶ choose Premium, pay ──────────▶ subscription webhook
+                                                                   │ verify signature
+                                                                   │ verify amount + currency
+                                                                   │ idempotency by event id
+                                                                   ▼
+                                                          create/refresh subscription
                                                           (retry-safe)
-App polls / entitlement ◀──────────────────────────────── licence status: active
+App polls / entitlement ◀──────────────────────────────── status: active, renews_on
 App activates device ────────────────────────────────────▶ bind device, return token
 ```
 
@@ -94,37 +99,46 @@ App activates device ───────────────────�
 - Amount, currency and product are re-checked against the expected order. A webhook
   is a claim, not proof.
 - Every event id is stored and processed once. Duplicate delivery must be a no-op.
-- Ordering is not assumed; a "paid" event arriving before "created" must still
-  resolve.
+  Providers retry aggressively and out of order; this is the single most important
+  rule in the system.
+- Ordering is not assumed. A `subscription.activated` arriving before
+  `subscription.created` must still resolve to one correct account state.
+- The full lifecycle must be handled explicitly: `activated`, `renewed`,
+  `payment_failed`, `cancelled`, `expired`, `refunded`.
 - The app never sees the provider's keys and never touches card data. The website
   owns the payment form entirely.
 
-### 4.3 Licensing
+### 4.3 Entitlement
 
-- **Activation:** license key + device identifier → device-bound token. Devices are
-  identified by an app-generated opaque ID stored in Android Keystore-backed secure
-  storage, not by Android ID, IMEI or advertising ID.
+- **Activation:** subscription status + device identifier → device-bound token.
+  Devices are identified by an app-generated opaque ID stored in Android
+  Keystore-backed secure storage, not by Android ID, IMEI or advertising ID.
 - **Device limit:** enforced server-side on activation, not client-side. A limit of
   N means the N+1th activation requires de-authorising an existing device.
+- **Payment failure:** a failed renewal does not delete anything. The account enters
+  a grace window, the app shows a payment problem, and Premium features stop at the
+  end of the window. Free browsing is never interrupted.
+- **Cancellation:** Premium runs to the end of the paid period, then reverts to free.
+  Downloaded files, bookmarks and settings are untouched.
 - **Revocation:** immediate for refunds, chargebacks, abuse, and account deletion.
-  The app must degrade gracefully — a revoked license returns the app to a clearly
-  stated limited state, never to a broken one.
-- **Renewal:** not applicable to a lifetime purchase. "Renewal" in this system means
-  re-issuing a lost license or migrating a license to a new account, and both are
-  administrative actions, not a billing cycle.
+  The app must degrade gracefully — losing Premium returns it to the free state,
+  never to a broken one.
+- **Complimentary access:** selected testers may be granted Premium by us. It is a
+  server-side flag with an expiry, indistinguishable in the app from a paid
+  subscription, and it never unlocks anything the paid flow cannot.
 - **Offline behaviour:** the app must work offline for a reasonable grace period
-  using a signed, time-bounded licence assertion cached on the device. A user on a
-  plane is not a pirate. The assertion must expire and be revalidated, and expiry
+  using a signed, time-bounded entitlement assertion cached on the device. A user on
+  a plane is not a pirate. The assertion must expire and be revalidated, and expiry
   must not destroy user data.
 - **Clock tampering:** grace periods use server time when available and must not be
   extendable indefinitely by changing the device clock.
 
 ### 4.4 Anti-abuse, proportionately
 
-Key sharing is the realistic risk for a lifetime licence. The controls are: a device
-limit, an activation log visible to the account owner, and the ability to revoke.
-Nothing here justifies device fingerprinting, background phone-home, or hardware
-attestation in a first version.
+Account and device sharing is the realistic risk. The controls are: a device limit, a
+subscription status page, an activation log visible to the account owner, and the
+ability to revoke. Nothing here justifies device fingerprinting, background
+phone-home, or hardware attestation in a first version.
 
 ---
 
@@ -135,15 +149,19 @@ Not final; written to expose the shape and the invariants.
 ```
 account      id, email (unique, lowercased), password_hash, created_at,
              status (active | suspended | deleted), deletion_requested_at
-product      id, name, description, price_cents, currency, active
+product      id, name, description, price_cents, currency, interval (month),
+             active
 order        id, account_id, product_id, provider, provider_order_id (unique),
              amount_cents, currency, status (pending | paid | refunded | failed),
              created_at
-entitlement  id, account_id, product_id, order_id, type (lifetime),
-             status (active | revoked), issued_at, revoked_at, revoke_reason
-license      id, entitlement_id, key_hash (never the key itself), status,
-             max_devices, created_at, revoked_at
-device       id, license_id, device_public_id (unique per license),
+subscription id, account_id, product_id, provider_subscription_id (unique),
+             status (active | past_due | cancelled | expired | revoked),
+             current_period_start, current_period_end, cancel_at_period_end,
+             comp (bool), comp_expires_at
+entitlement  id, account_id, product_id, subscription_id, type (premium),
+             status (active | grace | revoked), effective_from, effective_to,
+             revoked_at, revoke_reason
+device       id, account_id, device_public_id (unique per account),
              label, created_at, last_seen_at, revoked_at
 release      id, platform, version_name, version_code, channel, artifact_url,
              sha256, min_supported_version, notes, published_at, status
@@ -152,9 +170,13 @@ event        id, kind, provider_event_id (unique), payload_hash, received_at
 
 Invariants:
 
-- `license.key_hash` only. The plaintext key is shown once at issue and never
-  retrievable.
-- `device` uniqueness is per license, so the same phone can hold two licenses.
+- No licence key exists. Entitlement is derived from `subscription` + `entitlement`,
+  so there is nothing to share, leak or lose.
+- `device` uniqueness is per account, so one account cannot farm activations.
+- `product.price_cents` is the single source of the displayed price; the app hardcodes
+  no amount.
+- Comp access is `subscription.comp = true` with `comp_expires_at`; it expires on its
+  own and never becomes a permanent grant by accident.
 - `release.artifact_url` points at R2, never at a mutable path.
 - `event.provider_event_id` uniqueness is the idempotency guard.
 
@@ -170,11 +192,11 @@ POST /v1/auth/logout
 GET  /v1/me
 DELETE /v1/me
 
-GET  /v1/entitlements                      # licence state for the app
-POST /v1/license/activate                  # { devicePublicId, label } → token
-POST /v1/license/deactivate                # { deviceId }
-GET  /v1/license/devices
-POST /v1/license/transfer                  # admin-gated, or account self-service
+GET  /v1/entitlements                      # free | premium, period end, comp flag
+POST /v1/device/activate                   # { devicePublicId, label } → token
+POST /v1/device/deactivate                 # { deviceId }
+GET  /v1/devices
+POST /v1/billing/portal                    # server-mints a link to the provider portal
 
 POST /v1/webhooks/payments                 # signature-verified, idempotent
 POST /v1/admin/...                         # dashboard only, separate auth
@@ -193,14 +215,15 @@ Separate application, separate auth, separate deployment. Not a screen in the mo
 app.
 
 - Accounts: search, status, deletion requests, support notes.
+- Subscriptions: active / past_due / cancelled, period end, comp grants with expiry.
 - Orders: paid / refunded / failed, with the provider's reference.
-- Licenses: issue, revoke, re-issue, transfer, device list with last-seen.
+- Devices: per-account list with last-seen, revoke.
 - Releases: upload artifact to R2, set version and minimum supported version, roll
   out to a channel, roll back.
 - Operations: recent webhook failures, activation failures, error rates.
 
 Access rules: at least two named admins, MFA mandatory, every mutating action
-attributed and logged, no shared credentials. Revoking a license must be possible in
+attributed and logged, no shared credentials. Revoking Premium must be possible in
 under a minute during an incident.
 
 ---
@@ -238,7 +261,7 @@ The product's promise is local-first. Analytics must be consistent with that:
 - **Allowed:** aggregate, non-identifying counters (crash-free sessions, version
   adoption, API error rates, activation funnel counts). Server-side where possible.
 - **Not allowed:** browsing history, URLs, page content, search queries, keystrokes,
-  clipboard content, file names, or anything from Human Bridge sessions.
+  clipboard content, file names, or anything from HWB Link sessions.
 - **Never** an advertising identifier or cross-app tracking.
 - Crash reports: opt-in, scrubbed of URLs and stack data that could contain user
   input, with a clear disclosure in the privacy policy.
@@ -278,7 +301,7 @@ archived.
 ## 11. Explicitly not started
 
 - No Worker, no route, no database, no schema, no migration.
-- No payment provider selected, no price set, no checkout page.
+- No payment provider selected, no checkout page, no live price. $4.99/month is a proposal, not a stored product.
 - No account system, no login screen, no token storage.
 - No admin dashboard.
 - No release endpoint.

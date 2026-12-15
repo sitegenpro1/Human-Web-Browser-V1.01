@@ -42,9 +42,9 @@ export default function HumanBridgeScreen() {
         <Header colors={colors} onBack={() => router.back()} />
         <View style={styles.missing}>
           <Feather name="alert-circle" size={26} color={colors.mutedForeground} />
-          <Text style={[styles.missingTitle, { color: colors.foreground }]}>Human Bridge unavailable</Text>
+          <Text style={[styles.missingTitle, { color: colors.foreground }]}>HWB Link unavailable</Text>
           <Text style={[styles.missingText, { color: colors.mutedForeground }]}>
-            Pairing requires the Android app with the Human Bridge module installed.
+            Pairing requires the Android app with the HWB Link module installed.
           </Text>
         </View>
       </View>
@@ -228,7 +228,7 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
           <Feather name="arrow-left" size={22} color={colors.foreground} />
         </Pressable>
         <View style={styles.headerTitle}>
-          <Text style={[styles.title, { color: colors.foreground }]}>Human Bridge</Text>
+          <Text style={[styles.title, { color: colors.foreground }]}>HWB Link</Text>
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>Phone ↔ PC, privately</Text>
         </View>
         <View style={[styles.statusPill, { backgroundColor: trusted.length > 0 ? colors.clean + "22" : colors.muted }]}>
@@ -262,13 +262,13 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
             <Feather name="maximize" size={18} color={colors.primaryForeground} />
             <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>Connect to PC</Text>
           </Pressable>
-          <Text style={[styles.btnHint, { color: colors.mutedForeground }]}>Scan the QR code shown by Human Bridge on your PC</Text>
+          <Text style={[styles.btnHint, { color: colors.mutedForeground }]}>Scan the QR code shown by HWB Link on your PC</Text>
         </View>
 
         {/* Setup steps */}
         <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Set up</Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Step n={1} icon="monitor" title="Open Human Bridge on your PC" text="Start the Windows companion and choose Pair a device." colors={colors} />
+          <Step n={1} icon="monitor" title="Open HWB Link on your PC" text="Start the Windows companion and choose Pair a device." colors={colors} />
           <Sep colors={colors} />
           <Step n={2} icon="wifi" title="Use the same Wi-Fi" text="PC and phone must be on the same private network (not guest or public)." colors={colors} />
           <Sep colors={colors} />
@@ -315,11 +315,11 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
         {/* Troubleshooting */}
         <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Troubleshooting</Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <SecurityRow icon="wifi" title="Can't connect?" text="Confirm both devices are on the same private Wi-Fi and that the PC firewall allows Human Bridge." colors={colors} />
+          <SecurityRow icon="wifi" title="Can't connect?" text="Confirm both devices are on the same private Wi-Fi and that the PC firewall allows HWB Link." colors={colors} />
           <Sep colors={colors} />
           <SecurityRow icon="refresh-cw" title="QR expired" text="Pairing codes are single-use and short-lived. Generate a fresh QR on the PC." colors={colors} />
           <Sep colors={colors} />
-          <SecurityRow icon="camera" title="Scanner issues" text="Make sure Human Bridge is the only app using the camera, then try again." colors={colors} />
+          <SecurityRow icon="camera" title="Scanner issues" text="Make sure HWB Link is the only app using the camera, then try again." colors={colors} />
         </View>
       </ScrollView>
     </View>
@@ -333,7 +333,7 @@ function Header({ colors, onBack }: { colors: ReturnType<typeof useColors>; onBa
         <Feather name="arrow-left" size={22} color={colors.foreground} />
       </Pressable>
       <View style={styles.headerTitle}>
-        <Text style={[styles.title, { color: colors.foreground }]}>Human Bridge</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>HWB Link</Text>
       </View>
     </View>
   );

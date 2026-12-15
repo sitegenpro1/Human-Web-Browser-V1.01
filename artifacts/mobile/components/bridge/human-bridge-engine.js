@@ -188,7 +188,7 @@ function hbDecodeCode(code) {
   if (!raw) return { ok: false, error: "No code given." };
   var parts = raw.split(".");
   if (parts.length !== 5) {
-    return { ok: false, error: "This is not a Human Bridge code (expected 5 dot-separated parts, got " + parts.length + ")." };
+    return { ok: false, error: "This is not an HWB Link code (expected 5 dot-separated parts, got " + parts.length + ")." };
   }
   if (parts[0] !== HB_CODE_PREFIX) {
     return { ok: false, error: "Unknown code version '" + parts[0] + "'. Expected " + HB_CODE_PREFIX + "." };
@@ -373,7 +373,7 @@ function createHumanBridge(options) {
   var now = typeof opts.now === "function" ? opts.now : function () { return Date.now(); };
   var setTimeoutFn = typeof opts.setTimeout === "function" ? opts.setTimeout : function (f, ms) { return setTimeout(f, ms); };
   var clearTimeoutFn = typeof opts.clearTimeout === "function" ? opts.clearTimeout : function (h) { clearTimeout(h); };
-  var label = String(opts.label || "Human Bridge peer");
+  var label = String(opts.label || "HWB Link peer");
   var mode = opts.mode === "stun" ? "stun" : "direct";
   var stunUrl = String(opts.stunUrl || HB_STUN_URL_DEFAULT);
   var gatherTimeoutMs = typeof opts.gatherTimeoutMs === "number" ? opts.gatherTimeoutMs : 9000;

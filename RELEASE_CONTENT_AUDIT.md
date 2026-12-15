@@ -128,7 +128,8 @@ A production Android JS bundle was exported from the cleaned tree
 | `private relay` | present | **0** |
 | `HUMAN BRIDGE STAGE 1` | present | **0** |
 | `Demo Data` | present | **0** |
-| `Human Bridge` | present | present |
+| `Human Bridge` | present | **0** — renamed HWB Link |
+| `HWB Link` | present | present (17 strings) |
 | `Incoming file` | present | present |
 | `File received successfully` | present | present |
 | `Saved to Downloads / HWB Link` | present | present |

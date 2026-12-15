@@ -5,7 +5,7 @@
 **Why archived:** the screen shipped fabricated pricing ($4/mo, $8/mo) for plans that
 could not be purchased, plus a locally-stored waitlist presented as a real signup.
 Those claims were removed from the release. The **visual design** was kept because it
-is the intended basis for the real one-time lifetime purchase UI.
+is the intended basis for the real monthly **HWB Premium** subscription UI.
 
 ---
 
@@ -220,47 +220,67 @@ and trimmed before storage. Haptics: `Haptics.notificationAsync(Success)` on acc
 
 These were the reason the screen was pulled:
 
-- `$4/mo` and `$8/mo` — prices for plans with no purchase path.
-- The Free / Pro / Family three-tier model itself, if it does not exist.
+- `$4/mo` and `$8/mo` — prices for plans with no purchase path. The approved proposal
+  is a single **$4.99/month** Premium tier, server-driven, not a hardcoded string.
+- The Free / Pro / Family three-tier model itself, if it does not exist. The real
+  catalogue is Free + Premium.
 - `"Popular"` on a tier nobody can buy.
 - `"Emails stored locally for MVP demo. No server, no spam."`
 - `"You're on the list. We'll be in touch when features launch."` — no list exists.
 - The local-storage count presented as a waitlist total.
 - Feature claims for unbuilt features ("Synced blocklists", "Elder Safety Mode",
   "Advanced filters", "Export history"). Research Mode and Family profiles already
-  exist under different names; do not advertise them twice.
+  exist under different names; do not advertise them twice. The same rule applies to
+  Virtual IP and unlimited file sharing: list them only once the service exists.
 
 Keep the **form and finish**, drop the **offer**.
 
 ---
 
-## 8. Reuse for the one-time lifetime purchase
+## 8. Reuse for the monthly Premium subscription
 
-The intended commercial model is a **single one-time lifetime purchase sold through
-our own website**, with account login, server-verified payment, license activation and
-device management. The archived design adapts to it with these substitutions — no
-redesign of the visual language:
+The commercial model is a **free browser with a monthly Premium subscription**. Core
+browsing and the existing free AI/browsing features stay free and need no account.
+Premium is proposed at **$4.99 USD per month**, sold through our own website, with
+account login, server-verified payment, subscription status and device management.
+
+The archived design adapts to that with these substitutions — no redesign of the
+visual language:
 
 | Archived element | Reuse as |
 |---|---|
-| Hero card | Purchase header: product name, one-line promise, current license status |
-| Count line | License state: "Not activated" / "Activated · 2 of 3 devices" (from the server, not local storage) |
+| Hero card | Premium header: product name, one-line promise, current subscription status |
+| Count line | Subscription state: "Free plan" / "Premium · renews 14 Mar" (from the server, not local storage) |
 | Email input | Account sign-in: email + password, or email → magic link |
 | Primary button | `"Continue to secure checkout"` — opens the website; never collects card data in the app |
-| Error line | Same slot: validation, "already licensed", "activation failed" |
-| Success banner | Same slot, green: `"License activated on this device"` |
-| Plan cards | **One** card, not three: the lifetime product, its included features, and the price |
-| "Popular" badge | `"Lifetime"` badge, same geometry, same accent treatment |
+| Error line | Same slot: validation, "already subscribed", "payment failed" |
+| Success banner | Same slot, green: `"Premium active on this account"` |
+| Plan cards | **Two** cards: Free (what stays free) and Premium at `$4.99/mo` |
+| "Popular" badge | `"Premium"` badge, same geometry, same accent treatment |
 | Feature list with dots | Identical, listing only shipped features |
-| Footnote | Replace with an honest one-liner: purchase happens on our website; no card data touches the app |
+| Footnote | Honest one-liner: billing happens on our website; no card data touches the app |
+
+Premium benefits are **future** and must not be advertised as available until each one
+ships. The intended set:
+
+- Virtual IP / privacy relay (planned research; see
+  `docs/FUTURE_BACKEND_ARCHITECTURE.md` §10).
+- Unlimited monthly file sharing through HWB Link. The current **2 GiB per-file**
+  protocol limit is unchanged and is a technical cap, not a quota — it stays until
+  separately reviewed.
+- Other approved premium features as they are built.
+
+Selected testers may receive complimentary Premium access. That is an account-side
+flag set by us, never something the app grants itself.
 
 Layout constraints that still apply: 20 px horizontal padding, 16 px section gap,
 16 px card radius, 12 px control radius, the 22/700 price treatment, and the 5 px
 feature dot.
 
-**Do not invent prices, payment providers, or purchase claims in the app.** The
-price renders only from server-provided product metadata, and the button is disabled
-until that metadata loads.
+**Do not implement checkout, accounts or subscription screens now.** When it is built,
+the price still renders only from server-provided product metadata, and the button
+stays disabled until that metadata loads. `$4.99/month` is the approved proposal, not
+a hardcoded string in the app.
 
 ---
 

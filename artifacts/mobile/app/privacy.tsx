@@ -46,7 +46,7 @@ const SECTIONS = [
   {
     title: "Third-Party Services",
     body:
-      "There are no advertising networks, analytics SDKs, crash reporting tools or social login providers in this app.\n\nThree optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• ipify — returns your public IP address so Settings can display it.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct Human Bridge text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries, or file contents.",
+      "There are no advertising networks, analytics SDKs, crash reporting tools or social login providers in this app.\n\nThree optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• ipify — returns your public IP address so Settings can display it.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct HWB Link text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries, or file contents.",
   },
   {
     title: "Children's Privacy",

@@ -174,7 +174,7 @@ function Success({ colors, host, onDone }: { colors: ReturnType<typeof useColors
         </View>
         <Text style={[styles.title, { color: colors.foreground }]}>Pairing successful</Text>
         <Text style={[styles.detail, { color: colors.mutedForeground }]}>
-          {host ?? "Your PC"} is now a trusted Human Bridge device.
+          {host ?? "Your PC"} is now a trusted HWB Link device.
         </Text>
         <View style={[styles.note, { backgroundColor: colors.muted }]}>
           <Feather name="info" size={14} color={colors.mutedForeground} />
