@@ -1,21 +1,31 @@
 /**
  * Strips permissions we never use from the FINAL merged Android manifest.
  *
- * Why not just filter at prebuild: `RECORD_AUDIO` is injected by a transitive
- * binary dependency (ML Kit barcode-scanning) during the GRADLE manifest merger,
- * which runs AFTER Expo prebuild. Deleting the node from the app manifest during
- * prebuild loses — the merger re-adds it from the library.
+ * Why not just filter at prebuild: these are injected by transitive binary
+ * dependencies during the GRADLE manifest merger, which runs AFTER Expo
+ * prebuild. Deleting the node from the app manifest during prebuild loses —
+ * the merger re-adds it from the library.
  *
  * The correct mechanism is `tools:node="remove"` on a <uses-permission>. The
  * manifest merger honours this directive and drops the permission even when a
- * library declares it. This is a security-positive reduction: Human Bridge uses
- * the camera ONLY to scan QR codes and never records audio, so the installed
+ * library declares it. This is a security-positive reduction: the installed
  * permission set matches what the code actually does.
+ *
+ * - RECORD_AUDIO: injected by ML Kit barcode-scanning. HWB Link scans QR codes
+ *   with the camera and never records audio.
+ * - SYSTEM_ALERT_WINDOW: arrives from a library manifest. The app never draws
+ *   over other apps; the permission is a known store-review flag.
+ * - DUMP: signature-only, can never be granted to a normal app, and nothing in
+ *   the app requests a dump. Pure noise in the manifest.
  */
 const { withAndroidManifest } = require("expo/config-plugins");
 
 const TOOLS_NS = "http://schemas.android.com/tools";
-const PERMISSIONS_TO_REMOVE = ["android.permission.RECORD_AUDIO"];
+const PERMISSIONS_TO_REMOVE = [
+  "android.permission.RECORD_AUDIO",
+  "android.permission.SYSTEM_ALERT_WINDOW",
+  "android.permission.DUMP",
+];
 
 module.exports = function withStripUnusedPermissions(config) {
   return withAndroidManifest(config, (config) => {
