@@ -152,7 +152,6 @@ clean.
 ## Still open
 
 1. E6 — the 96.9 MB `HumanWebBrowser-v1.0.1.apk` in public git history.
-2. A release build must confirm the permission set drops `SYSTEM_ALERT_WINDOW`
-   and `DUMP` once `expo-dev-client` is out of the dependency tree.
-3. `versionCode` is 1; a store upload needs it incremented.
-4. No `LICENSE` / Terms of Service file exists in the repo.
+2. No `LICENSE` / Terms of Service file exists in the repo.
+3. The Windows companion (`HumanBridge.html`) still carries the old name; the
+   mobile rebrand to HWB Link is complete, the PC side is not.
