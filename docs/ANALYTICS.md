@@ -115,6 +115,29 @@ install. Reinstalling the app is the cleanest way to see it again.
 - No automatic screen tracking (Android does not report screens unless the app
   calls `setCurrentScreen`, which it does not — this prevents URL leakage).
 
+## 6a. Proposed additions — awaiting approval
+
+The current event set answers "is the product used and does sharing work". It
+does not yet answer "how well does it work". These are the gaps, with the exact
+shape proposed. **None of this is implemented**; the consent model does not
+change until it is approved.
+
+| Proposal | Why | Shape |
+|---|---|---|
+| Transfer duration | Distinguish "slow" from "broken" | add param `duration_bucket` to `hwb_link_transfer`: `lt_1s`, `1_5s`, `5_30s`, `30s_2m`, `gt_2m` |
+| Failure taxonomy | Know which failures to fix | new event `feature_error` with `feature` (`browser`, `hwb_link`, `storage`, `analytics`) and `code` (`timeout`, `io`, `protocol`, `permission`, `unknown`) |
+| AI-blocking volume | Measure whether the core promise is exercised | add param `band` to `ai_block_hidden`: `1`, `2_5`, `6_20`, `gt_20` per session |
+
+Already covered without code: device category, OS version, app version, new vs
+returning users, retention and engagement are collected by the SDK itself once
+opt-in is granted.
+
+Consent recommendation: **keep the current model**. Analytics is off by default,
+asked once, and reversible in Settings — that is stricter than GDPR/UK GDPR
+require and works globally without geo-detection. Changing it would lower the bar,
+not raise it. If the proposals above are approved, they fit the existing consent
+and the existing two-layer filter without modification.
+
 ## 7. Advertising ID and the manifest
 
 `firebase-analytics` pulls Play Services measurement, which declares three

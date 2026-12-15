@@ -55,6 +55,9 @@ object SessionMessages {
     val size = r.u64()
     val sha = r.bytes()
     expectEnd(r)
+    // u64 decodes to Long: anything above 2^63 arrives negative. Reject it here so
+    // no code path downstream ever sees a negative expected size.
+    if (size < 0) throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Invalid file size.")
     if (sha.size != 32) throw ProtocolException(ErrorCode.HASH_MISMATCH, "Invalid file hash length.")
     return FileOffer(tid, name, size, sha)
   }

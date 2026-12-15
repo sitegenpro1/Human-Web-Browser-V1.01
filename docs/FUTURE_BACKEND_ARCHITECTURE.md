@@ -38,17 +38,17 @@ Reasons: anycast edge close to users, a small surface to operate, request-scoped
 secrets via bindings rather than files, and a first-class fit for the kind of
 traffic this needs (low volume, short requests, webhook receipt, entitlement checks).
 
-**Storage: not yet selected.** Candidates, to be decided during backend planning:
+**Storage direction:** Cloudflare D1 as the system of record for accounts,
+subscriptions, entitlements and device bindings.
 
-| Need | Candidate | Note |
+| Need | Service | Note |
 |---|---|---|
-| Relational records (accounts, subscriptions, devices) | D1 (SQLite at edge) | Good fit for low write volume; check consistency expectations |
-| Fast entitlement lookups by account | Workers KV | Eventually consistent; unsuitable as the only source of truth for activation |
-| Per-account serialisation | Durable Objects | Use only if concurrent activation races actually appear |
-| Software downloads / release artifacts | R2 | Also the delivery path for the Windows companion |
+| Accounts, subscriptions, entitlements, devices | **D1 (SQLite at edge)** | Single source of truth; transactions cover activation and webhook idempotency |
+| Session/cache lookups | Workers KV | Cache only. Never authoritative for entitlement |
+| Per-account serialisation | Durable Objects | Only if concurrent activation races actually appear |
+| Windows companion downloads, release artifacts | R2 | Immutable, hash-pinned objects |
 
-No choice is made here. The plan is to start with the simplest option that holds
-correctness, and add the others only when a real requirement forces it.
+D1 is not yet created. Nothing in this repository talks to it.
 
 ---
 
@@ -309,3 +309,53 @@ archived.
 
 The Android app in this repository remains fully local-first and functional with no
 backend at all. That is the current shipped state and it is intentional.
+
+---
+
+## 12. Client capabilities already present
+
+Audited so the backend phase does not add native dependencies it does not need.
+
+| Capability | Available today | Consequence |
+|---|---|---|
+| HTTPS requests | `fetch` in JS, `INTERNET` permission | Every API call can be plain JS |
+| Token storage | `expo-secure-store` (Keystore-backed) | Session and entitlement tokens can be stored without new native code |
+| System UI | `expo-system-ui`, `expo-status-bar` | Account screens can be pure JS |
+| Deep links | `expo-linking`, scheme `mobile` | Email magic-link landing works without native changes |
+| App version info | `expo-constants` | The client can report its version to the API |
+
+**Requirement: none.** No new native authentication dependency is needed for the
+next phase. `fetch` plus `expo-secure-store` covers login, refresh and entitlement
+checks. If a future requirement genuinely needs native code (device attestation,
+Play Integrity, a VPN service), it must be presented as a separate decision with
+its own APK release — never slipped into an OTA.
+
+## 13. What the future UI can ship as OTA vs a new APK
+
+The API is designed so the commercial layer can largely arrive over the air.
+
+| Change | OTA | New APK |
+|---|---|---|
+| Login / account screens | Yes | |
+| Subscription status, renewal date, cancellation UI | Yes | |
+| Checkout hand-off (opens the website) | Yes | |
+| Device management list and de-authorise | Yes | |
+| Premium gating on existing features | Yes | |
+| Analytics event additions (existing SDK) | Yes | |
+| New native Auth/Firestore/VPN SDK | | Yes |
+| `VPNService` for Virtual IP / relay | | Yes |
+| New Android permission | | Yes |
+| Play Integrity / device attestation | | Yes |
+| App icon, splash, package id, signing key | | Yes |
+
+Rule of thumb: if the change is a screen, a request, or a gate, it can be OTA. If
+it needs a new permission, a new native module, or a background service, it is an
+APK release.
+
+## 14. Local sharing stays local
+
+HWB Link pairing and file transfer run directly between the phone and the PC over
+the LAN, TLS-pinned to the PC certificate. The backend has no role in that path:
+no relay, no signal server, no session broker, no logging of transfers. A future
+premium relay is a separate product surface and must never be inserted into the
+local transfer path to justify a subscription.

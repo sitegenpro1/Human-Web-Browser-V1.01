@@ -147,6 +147,9 @@ class TransferManager(
 
   /** Blocking. Sends a file, streaming chunks subject to the window; returns the final result. */
   fun sendFile(name: String, size: Long, open: () -> InputStream): TransferResult {
+    if (size < 0) {
+      throw ProtocolException(ErrorCode.PROTOCOL_VIOLATION, "Invalid file size.")
+    }
     if (size > params.maxFileBytes) {
       throw ProtocolException(ErrorCode.SIZE_EXCEEDED, "File exceeds the maximum file size.")
     }
