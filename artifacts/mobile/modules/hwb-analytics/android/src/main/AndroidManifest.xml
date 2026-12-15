@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!--
+      Analytics stays off until the user opts in. Firebase reads this flag when
+      it initialises, so no events are collected or uploaded on first launch.
+      The JS layer enables collection only after an explicit Allow.
+    -->
+    <meta-data
+      android:name="firebase_analytics_collection_enabled"
+      android:value="false" />
+  </application>
+</manifest>

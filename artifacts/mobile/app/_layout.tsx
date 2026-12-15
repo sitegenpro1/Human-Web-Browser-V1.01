@@ -26,7 +26,9 @@ const KeyboardProvider =
   (({ children }: React.PropsWithChildren) => <>{children}</>);
 
 import { AppLockOverlay } from "@/components/AppLockOverlay";
+import { AnalyticsConsentGate } from "@/components/AnalyticsConsentGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { AnalyticsProvider } from "@/context/AnalyticsContext";
 import { AppProvider } from "@/context/AppContext";
 import { BookmarksProvider } from "@/context/BookmarksContext";
 import { ClipboardProvider } from "@/context/ClipboardContext";
@@ -114,6 +116,10 @@ export default function RootLayout() {
                               </TabsProvider>
                             </BookmarksProvider>
                           </HistoryProvider>
+                          <AnalyticsProvider>
+                            <AppLockOverlay />
+                            <AnalyticsConsentGate />
+                          </AnalyticsProvider>
                         </AppProvider>
                         <AppLockOverlay />
                       </ClipboardProvider>

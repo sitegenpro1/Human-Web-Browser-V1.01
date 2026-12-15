@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SearchEngine, ThemeMode, useApp } from "@/context/AppContext";
+import { useAnalytics } from "@/context/AnalyticsContext";
 import { useHistory } from "@/context/HistoryContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -22,6 +23,7 @@ export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { settings, updateSettings, resetData } = useApp();
+  const { enabled: analyticsEnabled, decide } = useAnalytics();
   const { clearHistory } = useHistory();
   const [resetting, setResetting] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -160,6 +162,17 @@ export default function SettingsScreen() {
               <Text style={[styles.ipBadgeText, { color: "#FFB020" }]}>Visible</Text>
             </View>
           </View>
+
+          <Sep colors={colors} indent={0} />
+
+          <ToggleRow
+            label="Usage analytics"
+            desc="Anonymous feature counts. Off unless you allow it."
+            value={analyticsEnabled}
+            onChange={(v) => { decide(v ? "granted" : "denied"); Haptics.selectionAsync(); }}
+            accentColor={colors.primary}
+            colors={colors}
+          />
         </View>
 
         {/* ── Data ── */}

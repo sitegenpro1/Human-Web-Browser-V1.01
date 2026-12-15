@@ -10,6 +10,7 @@ import React, {
 import { generateId } from "@/lib/generateId";
 import { normalizeDomain } from "@/lib/normalizeDomain";
 import { canReport, recordReport } from "@/lib/reportLimits";
+import { trackAiHidden } from "@/lib/analytics";
 import {
   DomainReputation,
   DomainRiskTier,
@@ -128,6 +129,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const incrementAiHiddenCount = useCallback(() => {
+    trackAiHidden();
     setAiHiddenCount((prev) => {
       const next = prev + 1;
       safeSet("hwb_ai_hidden_count_v1", next);

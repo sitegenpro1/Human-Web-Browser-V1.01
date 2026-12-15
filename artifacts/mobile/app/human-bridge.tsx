@@ -17,9 +17,26 @@ import {
   type PairingState,
   type TrustedDevice,
 } from "@/modules/human-bridge-client";
+import { trackPairFailed, trackPaired } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
 type Phase = "overview" | "scanning" | "pairing" | "session";
+
+/** Maps a protocol error code to a coarse, non-identifying analytics reason. */
+function pairFailReason(code?: number | null): string {
+  switch (code) {
+    case 0x0101:
+      return "expired";
+    case 0x0102:
+    case 0x0103:
+      return "invalid_qr";
+    case 0x0104:
+    case 0x0105:
+      return "denied";
+    default:
+      return "unknown";
+  }
+}
 
 /**
  * Human Bridge overview (Phase 1: secure pairing only — no live transfer).
@@ -130,7 +147,10 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
   );
   useEventListener(native, "onState", (event: { state: PairingState; message?: string }) => {
     setPairState(event.state);
-    if (event.state === "connected") setPaired(true);
+    if (event.state === "connected") {
+      setPaired(true);
+      trackPaired();
+    }
     setMessage(event.message ?? null);
   });
 
@@ -141,6 +161,7 @@ function HumanBridgeOverview({ native }: { native: NonNullable<ReturnType<typeof
   useEventListener(native, "onError", (event: PairingErrorEvent) => {
     setErrorCode(event.code ?? null);
     setMessage(event.message);
+    trackPairFailed(pairFailReason(event.code));
   });
 
   useEventListener(native, "onTrustedDevicesChanged", () => {

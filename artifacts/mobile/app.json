@@ -20,7 +20,8 @@
     },
     "android": {
       "package": "com.humanwebbrowser.app",
-      "versionCode": 2,
+      "versionCode": 3,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#080810"

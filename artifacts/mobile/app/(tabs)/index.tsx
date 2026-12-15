@@ -39,6 +39,7 @@ import { useSafety } from "@/context/SafetyContext";
 import { useTabs } from "@/context/TabsContext";
 import { type SearchEngine, buildSearchUrl } from "@/lib/buildSearchUrl";
 import { isLikelyUrl, normalizeDomain } from "@/lib/normalizeDomain";
+import { trackSearch } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
 // ─── Search engine definitions ───────────────────────────────────────────────
@@ -964,6 +965,8 @@ export default function BrowserScreen() {
       const queryText = chipObj && !isLikelyUrl(trimmed) ? `${trimmed} ${chipObj.suffix}` : trimmed;
       const url = buildSearchUrl(queryText, selectedEngine);
       if (!url) return;
+      // Analytics: engine name only. The query itself never leaves the device.
+      if (!isLikelyUrl(trimmed)) trackSearch(selectedEngine);
       if (/^https?:\/\/(?:[\w-]+\.)?bing\.com/i.test(url)) {
         setBingWarningUrl(url);
         return;

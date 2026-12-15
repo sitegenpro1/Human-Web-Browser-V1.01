@@ -13,6 +13,7 @@ import {
   type TransferCompleteEvent,
   type TransferSnapshot,
 } from "@/modules/human-bridge-client";
+import { trackTransfer } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
 type ChatItem =
@@ -205,6 +206,16 @@ export function HumanBridgeSession({
       // bubble reads "Transfer cancelled" instead of "Couldn't save file".
       const status = event.transfer.status;
       const userStopped = status === "cancelled" || status === "rejected";
+
+      // Analytics: direction, outcome, size bucket and MIME group only. No file
+      // name, no path, no content.
+      trackTransfer({
+        direction: event.transfer.direction === "incoming" ? "in" : "out",
+        ok: event.ok,
+        cancelled: userStopped,
+        size: Number(event.size ?? event.transfer.size ?? 0),
+        mimeType: event.mimeType ?? null,
+      });
       updateFileItem(itemId, {
         status: event.ok ? "completed" : status === "cancelled" ? "cancelled" : status === "rejected" ? "rejected" : "failed",
         progress: event.ok ? 1 : undefined,

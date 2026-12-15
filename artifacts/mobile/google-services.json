@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "772385064311",
+    "project_id": "hwb-mobile-analytics",
+    "storage_bucket": "hwb-mobile-analytics.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:772385064311:android:62ea778ab5ba44b5a0cd72",
+        "android_client_info": {
+          "package_name": "com.humanwebbrowser.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCsV0F2yo_08DoDJ6aSAk0xRFpBufkxTQA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

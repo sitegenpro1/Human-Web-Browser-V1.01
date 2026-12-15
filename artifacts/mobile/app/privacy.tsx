@@ -49,6 +49,11 @@ const SECTIONS = [
       "There are no advertising networks, analytics SDKs, crash reporting tools or social login providers in this app.\n\nThree optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• ipify — returns your public IP address so Settings can display it.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct HWB Link text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries, or file contents.",
   },
   {
+    title: "Usage Analytics (Optional)",
+    body:
+      "Analytics are off by default. The first time you open the app we ask once; nothing is collected or uploaded unless you tap Allow, and you can turn it off again at any time in Settings › Privacy.\n\nWhen enabled, Google Analytics for Firebase receives anonymous event counts: that the app was opened, that first-time setup was completed, which search engine you used (the engine name only), that AI content was hidden, whether an HWB Link pairing succeeded or failed, and whether a file transfer succeeded, failed or was cancelled — with direction, a size range and a file-type group.\n\nWe never send the pages you visit, your searches, AI prompts, message content, file names, file paths, IP addresses, credentials, or anything you type. Analytics identifiers are not linked to your identity, and disabling analytics deletes the data already queued on your device.",
+  },
+  {
     title: "Children's Privacy",
     body:
       "This app is not directed at children under 13. We do not knowingly collect personal information from children.",

@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.hwbanalytics'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.hwbanalytics"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  // Google Analytics for Firebase only: no Auth, Firestore, Crashlytics or FCM.
+  // 22.5.0 keeps minSdk 21 compatibility and is independent of a newer AGP.
+  implementation "com.google.firebase:firebase-analytics:22.5.0"
+}
