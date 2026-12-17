@@ -165,3 +165,32 @@ holds a copy; if the keystore is ever rotated, update both.
 | `Signing identity mismatch` | wrong keystore in `CM_KEYSTORE` | re-export from EAS, do not generate a new one |
 | `Release build type still uses the debug keystore` | prebuild template changed | update the anchor regex in `patch-android-signing.mjs` |
 | Build exceeds 90 min | Gradle download stalls on a cold cache | re-run; the pnpm cache is warmed |
+| `extra fields not permitted` at `environment -> android_sdk` | the key does not exist in the Codemagic schema | the SDK is installed by the `Ensure Android SDK 36` step |
+| `This project is configured to use yarn` | the image's corepack shim refuses to activate pnpm | the `Install pnpm` step installs into `~/.pnpm-global` and prepends it to PATH |
+| `Cannot find module '/Users/scripts/...'` | a helper was addressed relative to the wrong working directory | helpers are resolved from `${CM_BUILD_DIR}` |
+
+## 8. Proven build
+
+The pipeline was validated end to end on `release/v1.0.0`.
+
+| Field | Value |
+|---|---|
+| Codemagic build | `6b244ffd31fc09bae70efaa4` |
+| Commit | `746fcea001d6f7d6db689d1666371ad47859d6ef` |
+| Workflow | `android-production` on `mac_mini_m2` |
+| Duration | ~16 min, all 17 steps green |
+| Artifact | `HWB-1.0.0-5.apk` |
+| versionCode / versionName | `5` / `1.0.0` |
+| Certificate SHA-256 | `2B:C8:D1:34:A5:7D:4D:D6:6F:7F:EE:02:65:39:1F:7D:5C:3B:A2:DE:F4:A8:74:E4:98:97:29:62:72:04:6F:63` |
+| APK SHA-256 | `4BD4D49E555D833552B26F67BF748169E36323497AE0BBCB505B0801419A4AA` |
+| APK size | 93,234,898 bytes |
+
+Post-download checks on the produced file: the manifest carries
+`expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY` with
+`{"expo-channel-name":"production"}`, `com.google.android.gms.permission.AD_ID`
+and the `ACCESS_ADSERVICES_*` permissions are absent, `RECORD_AUDIO` and
+`SYSTEM_ALERT_WINDOW` are stripped, no `expo-dev-launcher` classes are present,
+and `resources.arsc` contains the expected Firebase application id.
+
+The build-time certificate check is a hard gate: the step fails if
+`EXPECTED_CERT_SHA256` is unset or does not match the APK's signer.
