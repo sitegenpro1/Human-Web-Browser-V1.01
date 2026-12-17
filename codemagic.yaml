@@ -38,6 +38,7 @@ workflows:
         PACKAGE_ID: com.humanwebbrowser.app
         EXPO_PROJECT_DIR: artifacts/mobile
         PNPM_VERSION: 10.26.1
+        EXPO_UPDATES_CHANNEL: production
     cache:
       cache_paths:
         - ~/.pnpm-store
@@ -87,6 +88,14 @@ workflows:
           cd "$EXPO_PROJECT_DIR"
           npx expo prebuild --platform android --clean --no-install
           test -f android/app/google-services.json || { echo "google-services.json was not copied"; exit 1; }
+
+      - name: Set OTA update channel
+        script: |
+          set -e
+          # Must run after prebuild: prebuild rewrites the manifest last.
+          node ../../scripts/codemagic/set-update-channel.mjs \
+            "$EXPO_PROJECT_DIR/android/app/src/main/AndroidManifest.xml" \
+            "$EXPO_UPDATES_CHANNEL"
 
       - name: Apply release signing config
         script: |
@@ -178,6 +187,7 @@ workflows:
         PACKAGE_ID: com.humanwebbrowser.app
         EXPO_PROJECT_DIR: artifacts/mobile
         PNPM_VERSION: 10.26.1
+        EXPO_UPDATES_CHANNEL: preview
     scripts:
       - name: Install pnpm
         script: |
@@ -194,6 +204,9 @@ workflows:
           set -e
           cd "$EXPO_PROJECT_DIR"
           npx expo prebuild --platform android --clean --no-install
+          node ../../scripts/codemagic/set-update-channel.mjs \
+            "$PWD/android/app/src/main/AndroidManifest.xml" \
+            "${EXPO_UPDATES_CHANNEL:-preview}"
           printf '%s' "$CM_KEYSTORE" | openssl base64 -d -A > android/app/release.keystore
           SIZE=$(wc -c < android/app/release.keystore | tr -d ' ')
           if [ "$SIZE" -lt 1000 ]; then echo "Bad CM_KEYSTORE base64"; exit 1; fi

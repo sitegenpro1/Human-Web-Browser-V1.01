@@ -57,10 +57,10 @@
       "expo-secure-store",
       "expo-local-authentication",
       [
-"expo-location",
-      {
-        "locationWhenInUsePermission": "Human Web Browser uses your location to show local weather on the home screen."
-      }
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Human Web Browser uses your location to show local weather on the home screen."
+        }
       ],
       [
         "expo-camera",
