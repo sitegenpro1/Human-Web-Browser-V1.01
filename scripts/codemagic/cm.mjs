@@ -239,23 +239,22 @@ async function cmdLogs() {
   if (!id) fail("--build <buildId> is required", 2);
 
   const body = await api(`/api/v3/builds/${id}/actions`);
-  const actions = body?.actions || body?.buildActions || buildRoot(body).actions || [];
+  const actions = body?.actions || body?.buildActions || body?.data || [];
   if (!Array.isArray(actions) || !actions.length) {
     console.log("No actions reported yet. The build may not have started.");
     return;
   }
+  const onlyFailed = Boolean(arg("failed", false));
   for (const action of actions) {
-    const name = action.name || action.stepName || "(step)";
-    const status = action.status || "";
-    console.log(`\n=== ${name} ${status ? `[${status}]` : ""} ===`);
-    const url = action.logUrl || action.logsUrl;
-    if (!url) {
-      console.log("  (no log url)");
-      continue;
+    if (onlyFailed && action.status !== "failed") continue;
+    console.log(`\n=== ${action.name} [${action.status || "?"}] ===`);
+    try {
+      const log = await api(`/api/v3/builds/${id}/actions/${action.id}/log`);
+      const text = log?.data?.text || log?.text || "";
+      console.log(redact(text).slice(-8000) || "(empty)");
+    } catch (e) {
+      console.log("  (log unavailable: " + redact(e.message).slice(0, 120) + ")");
     }
-    const res = await fetch(url);
-    const text = await res.text();
-    console.log(redact(text).slice(-8000));
   }
 }
 

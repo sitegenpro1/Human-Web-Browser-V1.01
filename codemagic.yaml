@@ -55,8 +55,14 @@ workflows:
       - name: Install pnpm
         script: |
           set -e
-          corepack enable
-          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          # corepack is unusable on this image: /Users/builder/package.json pins
+          # yarn and corepack refuses to activate pnpm. Install it into a user
+          # prefix instead and persist PATH for later steps.
+          PREFIX="$HOME/.pnpm-global"
+          npm install --global --no-fund --no-audit --prefix "$PREFIX" "pnpm@${PNPM_VERSION}"
+          echo "export PATH=\"$PREFIX/bin:\$PATH\"" >> "$CM_ENV"
+          export PATH="$PREFIX/bin:$PATH"
+          command -v pnpm
           pnpm --version
 
       - name: Install workspace dependencies
@@ -205,8 +211,11 @@ workflows:
       - name: Install pnpm
         script: |
           set -e
-          corepack enable
-          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          PREFIX="$HOME/.pnpm-global"
+          npm install --global --no-fund --no-audit --prefix "$PREFIX" "pnpm@${PNPM_VERSION}"
+          echo "export PATH=\"$PREFIX/bin:\$PATH\"" >> "$CM_ENV"
+          export PATH="$PREFIX/bin:$PATH"
+          pnpm --version
           pnpm install --frozen-lockfile
 
       - name: Assert release secrets
