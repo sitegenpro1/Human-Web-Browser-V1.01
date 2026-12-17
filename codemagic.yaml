@@ -68,6 +68,12 @@ workflows:
       - name: Install workspace dependencies
         script: |
           set -e
+          # The image ships a corepack pnpm shim that refuses to run (home
+          # package.json pins yarn). Put our own install first on PATH and prove
+          # it is the one being used.
+          export PATH="$HOME/.pnpm-global/bin:$PATH"
+          command -v pnpm
+          pnpm --version
           pnpm install --frozen-lockfile
 
       - name: TypeScript check
