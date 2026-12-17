@@ -123,12 +123,12 @@ function appIdOf(app) {
 }
 
 function buildRoot(body) {
-  return body?.build || body || {};
+  return body?.build || body?.data || body || {};
 }
 
 function buildIdOf(body) {
   const b = buildRoot(body);
-  return b?._id || b?.id || b?.buildId || body?.buildId;
+  return b?._id || b?.id || b?.buildId || b?.build_id || body?.buildId || body?.build_id || body?.data?.id;
 }
 
 function artifactsOf(body) {
@@ -198,8 +198,9 @@ async function cmdBuild() {
   const body = await api(`/api/v3/apps/${appID}/builds`, {
     method: "POST",
     body: JSON.stringify({
-      workflowId: workflow,
+      workflow_id: workflow,
       ...(tag ? { tag } : { branch }),
+      ...(arg("instance") ? { instance_type: arg("instance") } : {}),
     }),
   });
   const id = buildIdOf(body);
