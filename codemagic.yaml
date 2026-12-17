@@ -14,7 +14,7 @@ definitions:
   scripts:
     - &assert_secrets |
       set -e
-      for v in CM_KEYSTORE CM_KEYSTORE_PASSWORD CM_KEY_ALIAS CM_KEY_PASSWORD; do
+      for v in CM_KEYSTORE CM_KEYSTORE_PASSWORD CM_KEY_ALIAS CM_KEY_PASSWORD EXPECTED_CERT_SHA256; do
         if [ -z "${!v}" ]; then
           echo "Missing required secret: $v"
           echo "Add it to the hwb_release environment group in Codemagic."
@@ -104,7 +104,11 @@ workflows:
         script: |
           set -e
           # Must run after prebuild: prebuild rewrites the manifest last.
-          node ../../scripts/codemagic/set-update-channel.mjs \
+          # Steps run from the repo root, so resolve the helper absolutely.
+          REPO_ROOT="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          test -f "$REPO_ROOT/scripts/codemagic/set-update-channel.mjs" || {
+            echo "set-update-channel.mjs not found under $REPO_ROOT"; exit 1; }
+          node "$REPO_ROOT/scripts/codemagic/set-update-channel.mjs" \
             "$EXPO_PROJECT_DIR/android/app/src/main/AndroidManifest.xml" \
             "$EXPO_UPDATES_CHANNEL"
 
@@ -135,7 +139,8 @@ workflows:
             echo "Decoded keystore is only ${SIZE} bytes — CM_KEYSTORE is not valid base64."
             exit 1
           fi
-          node ../../scripts/codemagic/patch-android-signing.mjs \
+          REPO_ROOT="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          node "$REPO_ROOT/scripts/codemagic/patch-android-signing.mjs" \
             android/app/build.gradle \
             "$PWD/android/app/release.keystore"
           grep -q "signingConfigs.release" android/app/build.gradle
@@ -170,12 +175,21 @@ workflows:
             echo "Package id mismatch: $PKG != $PACKAGE_ID"
             exit 1
           fi
-          if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$CERT_SHA" != "$EXPECTED_CERT_SHA256" ]; then
-            echo "Signing identity mismatch."
-            echo "expected: $EXPECTED_CERT_SHA256"
-            echo "actual:   $CERT_SHA"
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "EXPECTED_CERT_SHA256 is not set; refusing to ship an unverified signature."
             exit 1
           fi
+          # apksigner prints lowercase hex with colons; the secret is uppercase
+          # with colons. Normalise both sides before comparing.
+          NORM_CERT=$(printf '%s' "$CERT_SHA" | tr 'A-F' 'a-f' | tr -d ' :\n\r')
+          NORM_EXP=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr 'A-F' 'a-f' | tr -d ' :\n\r')
+          if [ "$NORM_CERT" != "$NORM_EXP" ]; then
+            echo "Signing identity mismatch."
+            echo "expected: $NORM_EXP"
+            echo "actual:   $NORM_CERT"
+            exit 1
+          fi
+          echo "Signing identity verified: $NORM_CERT"
 
           mkdir -p build
           {
@@ -232,13 +246,15 @@ workflows:
           set -e
           cd "$EXPO_PROJECT_DIR"
           npx expo prebuild --platform android --clean --no-install
-          node ../../scripts/codemagic/set-update-channel.mjs \
+          REPO_ROOT="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          node "$REPO_ROOT/scripts/codemagic/set-update-channel.mjs" \
             "$PWD/android/app/src/main/AndroidManifest.xml" \
             "${EXPO_UPDATES_CHANNEL:-preview}"
           printf '%s' "$CM_KEYSTORE" | openssl base64 -d -A > android/app/release.keystore
           SIZE=$(wc -c < android/app/release.keystore | tr -d ' ')
           if [ "$SIZE" -lt 1000 ]; then echo "Bad CM_KEYSTORE base64"; exit 1; fi
-          node ../../scripts/codemagic/patch-android-signing.mjs \
+          REPO_ROOT="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          node "$REPO_ROOT/scripts/codemagic/patch-android-signing.mjs" \
             android/app/build.gradle \
             "$PWD/android/app/release.keystore"
 
