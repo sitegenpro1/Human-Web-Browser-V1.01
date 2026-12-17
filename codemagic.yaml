@@ -1,0 +1,199 @@
+# Codemagic CI/CD — Human Web Browser / HWB Link (Android)
+#
+# Monorepo layout: the Expo project lives in artifacts/mobile, the pnpm
+# workspace root is the repository root.
+#
+# Signing: the release keystore is supplied through the `hwb_release` environment
+# group as base64 in CM_KEYSTORE. The debug keystore is never used and no key is
+# generated here. See docs/CODEMAGIC_PIPELINE.md for the one-time setup.
+#
+# Instance: mac_mini_m2 — requested in the master brief. Android builds also run
+# on linux_x2 for fewer minutes; change instance_type if macOS minutes run low.
+
+definitions:
+  scripts:
+    - &assert_secrets |
+      set -e
+      for v in CM_KEYSTORE CM_KEYSTORE_PASSWORD CM_KEY_ALIAS CM_KEY_PASSWORD; do
+        if [ -z "${!v}" ]; then
+          echo "Missing required secret: $v"
+          echo "Add it to the hwb_release environment group in Codemagic."
+          exit 1
+        fi
+      done
+      echo "All signing secrets present."
+
+workflows:
+  android-production:
+    name: HWB Android production APK
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      node: 22.14.0
+      java: 17
+      android_sdk: 36
+      groups:
+        - hwb_release
+      vars:
+        PACKAGE_ID: com.humanwebbrowser.app
+        EXPO_PROJECT_DIR: artifacts/mobile
+        PNPM_VERSION: 10.26.1
+    cache:
+      cache_paths:
+        - ~/.pnpm-store
+    triggering:
+      # Production publishes are explicit: builds are started through the REST API
+      # or by hand, never automatically on every push.
+      events: []
+    scripts:
+      - name: Toolchain versions
+        script: |
+          node --version
+          java -version
+          echo "pnpm target: $PNPM_VERSION"
+
+      - name: Install pnpm
+        script: |
+          set -e
+          corepack enable
+          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          pnpm --version
+
+      - name: Install workspace dependencies
+        script: |
+          set -e
+          pnpm install --frozen-lockfile
+
+      - name: TypeScript check
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          npx tsc -p tsconfig.json --noEmit
+
+      - name: JavaScript tests
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          node components/bridge/__tests__/engine.test.mjs
+          node components/bridge/__tests__/transfer.test.mjs
+          node --experimental-strip-types lib/__tests__/analyticsPolicy.test.mjs
+
+      - name: Assert release secrets
+        script: *assert_secrets
+
+      - name: Expo prebuild (managed native project)
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          npx expo prebuild --platform android --clean --no-install
+          test -f android/app/google-services.json || { echo "google-services.json was not copied"; exit 1; }
+
+      - name: Apply release signing config
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          echo "$CM_KEYSTORE" | base64 --decode > android/app/release.keystore
+          node ../../scripts/codemagic/patch-android-signing.mjs android/app/build.gradle
+          grep -q "signingConfigs.release" android/app/build.gradle
+          echo "Release signing config injected (keystore not printed)."
+
+      - name: Build release APK
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK identity and hash
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          APK=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT2="$BUILD_TOOLS/aapt2"
+
+          APK_SHA=$(shasum -a 256 "$APK" | awk '{print $1}')
+          APK_SIZE=$(wc -c < "$APK" | tr -d ' ')
+          CERT_SHA=$("$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256" | head -1 | sed 's/.*: //')
+          BADGING=$("$AAPT2" dump badging "$APK" | head -1)
+          PKG=$(echo "$BADGING" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
+          VERSION_CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")
+          VERSION_NAME=$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+
+          if [ "$PKG" != "$PACKAGE_ID" ]; then
+            echo "Package id mismatch: $PKG != $PACKAGE_ID"
+            exit 1
+          fi
+          if [ -n "$EXPECTED_CERT_SHA256" ] && [ "$CERT_SHA" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "Signing identity mismatch."
+            echo "expected: $EXPECTED_CERT_SHA256"
+            echo "actual:   $CERT_SHA"
+            exit 1
+          fi
+
+          mkdir -p build
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "branch=$(git rev-parse --abbrev-ref HEAD)"
+            echo "build_id=${CM_BUILD_ID:-local}"
+            echo "package=$PKG"
+            echo "versionName=$VERSION_NAME"
+            echo "versionCode=$VERSION_CODE"
+            echo "cert_sha256=$CERT_SHA"
+            echo "apk_sha256=$APK_SHA"
+            echo "apk_bytes=$APK_SIZE"
+          } | tee build/verification.txt
+
+          cp "$APK" "build/HWB-${VERSION_NAME}-${VERSION_CODE}.apk"
+          echo "Verification written to build/verification.txt"
+
+    artifacts:
+      - artifacts/mobile/build/HWB-*.apk
+      - artifacts/mobile/build/verification.txt
+      - artifacts/mobile/android/app/build/outputs/apk/release/*.apk
+      - artifacts/mobile/android/app/build/outputs/logs/*.txt
+
+  android-staging:
+    name: HWB Android staging APK (preview channel)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 22.14.0
+      java: 17
+      android_sdk: 36
+      groups:
+        - hwb_release
+      vars:
+        PACKAGE_ID: com.humanwebbrowser.app
+        EXPO_PROJECT_DIR: artifacts/mobile
+        PNPM_VERSION: 10.26.1
+    scripts:
+      - name: Install pnpm
+        script: |
+          set -e
+          corepack enable
+          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          pnpm install --frozen-lockfile
+
+      - name: Assert release secrets
+        script: *assert_secrets
+
+      - name: Prebuild and sign
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR"
+          npx expo prebuild --platform android --clean --no-install
+          echo "$CM_KEYSTORE" | base64 --decode > android/app/release.keystore
+          node ../../scripts/codemagic/patch-android-signing.mjs android/app/build.gradle
+
+      - name: Build staging APK
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR/android"
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon
+
+    artifacts:
+      - artifacts/mobile/android/app/build/outputs/apk/release/*.apk
