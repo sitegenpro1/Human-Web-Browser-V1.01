@@ -21,7 +21,11 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE = "https://api.codemagic.io";
+// The v3 REST API is served from codemagic.io; the legacy /apps endpoints live
+// on api.codemagic.io. Mixing them up returns 404 for every v3 call, which is
+// exactly what happened the first time this client was written.
+const BASE_V3 = "https://codemagic.io";
+const BASE_LEGACY = "https://api.codemagic.io";
 const TOKEN = process.env.CODEMAGIC_API_TOKEN || "";
 const REDACTIONS = [TOKEN].filter(Boolean);
 
@@ -56,7 +60,8 @@ function requireToken() {
 
 async function api(pathname, init = {}) {
   requireToken();
-  const res = await fetch(BASE + pathname, {
+  const base = pathname.startsWith("/api/v3/") ? BASE_V3 : BASE_LEGACY;
+  const res = await fetch(base + pathname, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -65,11 +70,25 @@ async function api(pathname, init = {}) {
     },
   });
   const text = await res.text();
+  const type = res.headers.get("content-type") || "";
   let body = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = text;
+  if (text) {
+    if (type.includes("json")) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    } else if (type.includes("html")) {
+      // A 200 with HTML means the path hit the web app, not the API.
+      throw new Error(`${pathname} returned HTML, not JSON — wrong API base for this path`);
+    } else {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    }
   }
   if (!res.ok) {
     const detail = typeof body === "string" ? body : JSON.stringify(body);
@@ -120,11 +139,7 @@ function artifactsOf(body) {
 // --- commands ---------------------------------------------------------------
 
 async function cmdApps() {
-  const body = await api("/api/v3/apps").catch(async (error) => {
-    // Older deployments only expose /apps.
-    if (/-> 404/.test(error.message)) return api("/apps");
-    throw error;
-  });
+  const body = await api("/apps");
   const apps = appList(body);
   if (!apps.length) {
     console.log("No applications registered on this account.");
@@ -139,9 +154,7 @@ async function cmdEnsureApp() {
   const repo = arg("repo", "https://github.com/sitegenpro1/Human-Web-Browser-V1.01");
   const sshKey = arg("ssh-key");
 
-  const existing = await api("/api/v3/apps")
-    .then(appList)
-    .catch(() => api("/apps").then(appList));
+  const existing = await api("/apps").then(appList);
 
   const match = existing.find((a) => {
     const name = (a.appName || a.name || "").toLowerCase();
