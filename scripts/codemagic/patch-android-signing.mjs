@@ -8,11 +8,13 @@
  * unacceptable for release. This script is idempotent and only edits the
  * generated file on the CI machine — nothing is committed.
  *
- * The keystore path and passwords come from environment variables, which Gradle
- * reads at configuration time. They are never written into a file and never
- * printed.
+ * Usage:
+ *   node patch-android-signing.mjs <build.gradle> [absolute keystore path]
  *
- *   CM_KEYSTORE_PATH        default: release.keystore (next to app/build.gradle)
+ * The keystore path is written as an absolute literal (the generated android/
+ * tree never leaves the build machine). Passwords are NOT written: Gradle reads
+ * them from the environment at configuration time.
+ *
  *   CM_KEYSTORE_PASSWORD
  *   CM_KEY_ALIAS
  *   CM_KEY_PASSWORD
@@ -20,18 +22,21 @@
 import fs from "node:fs";
 
 const path = process.argv[2];
+const keystoreArg = process.argv[3] || process.env.CM_KEYSTORE_PATH || "release.keystore";
 if (!path) {
-  console.error("usage: patch-android-signing.mjs <path/to/android/app/build.gradle>");
+  console.error("usage: patch-android-signing.mjs <path/to/android/app/build.gradle> [keystore path]");
   process.exit(2);
 }
 
+const keystorePath = keystoreArg.replace(/\\/g, "/");
 let gradle = fs.readFileSync(path, "utf8");
 const original = gradle;
 
 const RELEASE_BLOCK = `
         release {
-            // CI-only: values come from Codemagic secrets at build time.
-            storeFile file(System.getenv("CM_KEYSTORE_PATH") ?: "release.keystore")
+            // CI-only. Keystore path is absolute on the build machine; passwords
+            // come from the environment and are never written to this file.
+            storeFile file("${keystorePath}")
             storePassword System.getenv("CM_KEYSTORE_PASSWORD")
             keyAlias System.getenv("CM_KEY_ALIAS")
             keyPassword System.getenv("CM_KEY_PASSWORD")

@@ -92,10 +92,19 @@ workflows:
         script: |
           set -e
           cd "$EXPO_PROJECT_DIR"
-          echo "$CM_KEYSTORE" | base64 --decode > android/app/release.keystore
-          node ../../scripts/codemagic/patch-android-signing.mjs android/app/build.gradle
+          # Decode the base64 secret into a file that exists only on this machine.
+          # openssl -A tolerates wrapped input and works on macOS and Linux.
+          printf '%s' "$CM_KEYSTORE" | openssl base64 -d -A > android/app/release.keystore
+          SIZE=$(wc -c < android/app/release.keystore | tr -d ' ')
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "Decoded keystore is only ${SIZE} bytes — CM_KEYSTORE is not valid base64."
+            exit 1
+          fi
+          node ../../scripts/codemagic/patch-android-signing.mjs \
+            android/app/build.gradle \
+            "$PWD/android/app/release.keystore"
           grep -q "signingConfigs.release" android/app/build.gradle
-          echo "Release signing config injected (keystore not printed)."
+          echo "Release signing config injected (keystore decoded, ${SIZE} bytes)."
 
       - name: Build release APK
         script: |
@@ -185,8 +194,12 @@ workflows:
           set -e
           cd "$EXPO_PROJECT_DIR"
           npx expo prebuild --platform android --clean --no-install
-          echo "$CM_KEYSTORE" | base64 --decode > android/app/release.keystore
-          node ../../scripts/codemagic/patch-android-signing.mjs android/app/build.gradle
+          printf '%s' "$CM_KEYSTORE" | openssl base64 -d -A > android/app/release.keystore
+          SIZE=$(wc -c < android/app/release.keystore | tr -d ' ')
+          if [ "$SIZE" -lt 1000 ]; then echo "Bad CM_KEYSTORE base64"; exit 1; fi
+          node ../../scripts/codemagic/patch-android-signing.mjs \
+            android/app/build.gradle \
+            "$PWD/android/app/release.keystore"
 
       - name: Build staging APK
         script: |
