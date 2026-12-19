@@ -24,6 +24,7 @@ import {
 import type { TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AnalyticsNotice } from "@/components/AnalyticsNotice";
 import { BrowserView, type BrowserViewHandle } from "@/components/BrowserView";
 import { useApp } from "@/context/AppContext";
 import { useBookmarks } from "@/context/BookmarksContext";
@@ -572,6 +573,8 @@ function HomeTab({
           </Pressable>
         )}
       </View>
+
+      <AnalyticsNotice />
 
       {/* ── Engine selector ── */}
       <View style={[homeStyles.engineCard, { backgroundColor: colors.card, borderColor: colors.border }]}>

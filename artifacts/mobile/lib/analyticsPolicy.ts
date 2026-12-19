@@ -10,12 +10,13 @@ export type CleanEvent = { name: string; params: Record<string, string | number 
 
 /** Event -> allowed parameter names. Mirrors AnalyticsPolicy.EVENTS. */
 export const EVENT_PARAMS: Record<string, readonly string[]> = {
-  onboarding_complete: [],
   browser_search: ["engine"],
   ai_block_hidden: [],
   hwb_link_paired: [],
   hwb_link_pair_failed: ["reason"],
   hwb_link_transfer: ["direction", "result", "size_bucket", "mime_group"],
+  feature_used: ["feature"],
+  error_shown: ["area", "kind"],
 };
 
 /** Parameter -> allowed values. Mirrors AnalyticsPolicy.ENUMS. */
@@ -26,6 +27,21 @@ export const ENUMS: Record<string, readonly string[]> = {
   result: ["ok", "failed", "cancelled"],
   size_bucket: ["lt_1mb", "mb_1_10", "mb_10_100", "gte_100mb"],
   mime_group: ["image", "video", "audio", "document", "archive", "apk", "other"],
+  feature: [
+    "tabs",
+    "bookmarks",
+    "history",
+    "vault",
+    "firewall",
+    "scanner",
+    "downloads",
+    "research",
+    "hwb_link",
+    "settings",
+    "privacy",
+  ],
+  area: ["browser", "hwb_link", "downloads", "vault", "settings", "startup"],
+  kind: ["network", "timeout", "permission", "parse", "crypto", "storage", "unknown"],
 };
 
 /** A short token only: no dots, slashes, colons, spaces or '@'. */

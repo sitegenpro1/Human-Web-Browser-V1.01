@@ -9,12 +9,12 @@ const SECTIONS = [
   {
     title: "Overview",
     body:
-      "Human Web Browser is a local-first application. Your browsing data, bookmarks, history, passwords, and research notes are stored exclusively on your device. We do not collect, transmit, or sell any personal information.",
+      "Human Web Browser is a local-first application. Your browsing data, bookmarks, history, passwords, and research notes are stored exclusively on your device. We do not sell personal information. Anonymous usage counts are the only data that leaves the device; the Usage Analytics section lists exactly what they contain.",
   },
   {
     title: "Data We Do NOT Collect",
     body:
-      "• Browsing history or URLs visited\n• Search queries\n• Passwords or credentials stored in the vault\n• Bookmarks or research notes\n• Device identifiers\n• Crash reports or analytics",
+      "• Browsing history or URLs visited\n• Search queries\n• AI prompts or responses\n• Message contents or file contents\n• File names or file paths\n• Passwords or credentials stored in the vault\n• Bookmarks or research notes\n• Your IP address\n• The Advertising ID or other device identifiers\n• Crash reports, stack traces or error messages",
   },
   {
     title: "What Stays on Your Device",
@@ -39,12 +39,12 @@ const SECTIONS = [
   {
     title: "Third-Party Services",
     body:
-      "There are no advertising networks, analytics SDKs, crash reporting tools or social login providers in this app.\n\nThree optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• ipify — returns your public IP address so Settings can display it.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct HWB Link text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries, or file contents.",
+      "There are no advertising networks, crash reporting services or social login providers in this app, and no Advertising ID is collected or transmitted.\n\nOne analytics provider is used: Google Analytics for Firebase, described in the next section. It is the only third party that receives usage data.\n\nTwo optional third-party requests exist and are listed here in full:\n• Open-Meteo — receives approximate coordinates to return a weather forecast.\n• A public STUN server (Google) — used only if you enable the optional STUN mode in the direct HWB Link text bridge, so the two devices can discover each other. It sees your public IP and port, never message contents.\n\nNone of these receive your browsing history, search queries or file contents. The app does not contact an IP-echo service and does not display your IP address.",
   },
   {
-    title: "Usage Analytics (Optional)",
+    title: "Usage Analytics",
     body:
-      "Analytics are off by default. The first time you open the app we ask once; nothing is collected or uploaded unless you tap Allow, and you can turn it off again at any time in Settings › Privacy.\n\nWhen enabled, Google Analytics for Firebase receives anonymous event counts: that the app was opened, that first-time setup was completed, which search engine you used (the engine name only), that AI content was hidden, whether an HWB Link pairing succeeded or failed, and whether a file transfer succeeded, failed or was cancelled — with direction, a size range and a file-type group.\n\nWe never send the pages you visit, your searches, AI prompts, message content, file names, file paths, IP addresses, credentials, or anything you type. Analytics identifiers are not linked to your identity, and disabling analytics deletes the data already queued on your device.",
+      "Human Web Browser counts anonymous usage with Google Analytics for Firebase. There is no consent popup and no blocking screen.\n\nWhere the law permits it, analytics is on from the first launch. Where prior consent is required — the European Economic Area, the United Kingdom and Switzerland — analytics stays off until you allow it from the notice on the home screen. You can turn it off at any time in Settings › Privacy, and the app is fully usable either way.\n\nWhat Firebase receives:\n• Automatic session data: that the app was opened, session length, first launch, app version, device model, operating system version and language. Google derives an approximate country or region from the connection IP address on its own servers; we never read, store or send your IP address ourselves.\n• Feature usage counts: which screens were opened — tabs, bookmarks, history, vault, firewall, scanner, downloads, research, HWB Link, settings, privacy.\n• The search engine you selected: Google Web Mode, DuckDuckGo or Brave. The engine name only, never the query.\n• That AI content was hidden.\n• HWB Link: whether pairing succeeded or failed and a reason category, and whether a file transfer succeeded, failed or was cancelled — with direction, a size range and a file-type group.\n• Coarse failures: which area failed (browser, HWB Link, downloads, vault, settings, startup) and a category such as network or timeout. No messages and no stack traces.\n\nNever sent: the pages you visit, your searches, AI prompts or responses, message content, file names, file paths, file contents, IP addresses, credentials, or anything you type. Every parameter is a short fixed token; any value that does not match the fixed list is discarded on the device and again inside the app’s native layer.\n\nAdvertising: the Advertising ID is disabled and excluded from the app, and ad personalisation and ad user-data signals are off.\n\nRegion handling: the app reads the region subtag of your device locale to decide whether consent is required. This is a heuristic, not proof of where you legally are — a device set to another region, or used while travelling, gets that region’s default. It is not a legal compliance mechanism on its own; the setting is always visible and you can change it either way.\n\nDisabling analytics stops collection immediately and clears data already queued on your device. Operational and security diagnostics stay on the device and are never uploaded.",
   },
   {
     title: "Children's Privacy",
@@ -79,7 +79,7 @@ export default function PrivacyScreen() {
         <View style={[styles.heroBadge, { backgroundColor: colors.primary + "18", borderColor: colors.primary + "40" }]}>
           <Feather name="shield" size={28} color={colors.primary} />
           <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
-            100% local-first · No servers · No tracking
+            100% local-first · No ads · No ad tracking
           </Text>
         </View>
 
@@ -94,7 +94,7 @@ export default function PrivacyScreen() {
         ))}
 
         <Text style={[styles.effective, { color: colors.mutedForeground }]}>
-          Effective date: May 2026 · Human Web Browser v1.0
+          Effective date: December 2026 · Human Web Browser v1.0
         </Text>
       </ScrollView>
     </View>

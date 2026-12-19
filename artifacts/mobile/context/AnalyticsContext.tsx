@@ -1,42 +1,79 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 
-import { loadConsent, setConsent, type ConsentDecision } from "@/lib/analytics";
+import {
+  currentDecision,
+  dismissNotice,
+  initAnalytics,
+  isEnabled,
+  setDecision,
+  shouldShowNotice,
+  type AnalyticsPolicyState,
+  type ConsentDecision,
+} from "@/lib/analytics";
 
 /**
- * Holds the analytics consent decision for the whole app.
+ * Holds the analytics policy for the whole app.
  *
- * `ready` is false until the stored decision has been read, and the consent
- * prompt only appears once it is true — otherwise the dialog would flash for
- * users who already answered it.
+ * There is no consent modal. `initAnalytics()` resolves the policy (stored
+ * decision, else device region) and applies it to the native SDK before any
+ * event can be sent. In regions that require prior consent, or when the region
+ * cannot be determined, collection stays OFF and `showNotice` turns true so a
+ * non-blocking inline notice can offer the opt-in. Nothing is ever gated behind
+ * that notice — the browser is fully usable without touching it.
  */
 type AnalyticsContextValue = {
   ready: boolean;
   decision: ConsentDecision | null;
   enabled: boolean;
+  requiresOptIn: boolean;
+  showNotice: boolean;
+  policy: AnalyticsPolicyState;
   decide: (decision: ConsentDecision) => Promise<void>;
+  dismiss: () => Promise<void>;
+};
+
+const DEFAULT_POLICY: AnalyticsPolicyState = {
+  enabled: false,
+  requiresOptIn: true,
+  reason: "unknown_region",
+  region: null,
 };
 
 const AnalyticsContext = createContext<AnalyticsContextValue>({
   ready: false,
   decision: null,
   enabled: false,
+  requiresOptIn: true,
+  showNotice: false,
+  policy: DEFAULT_POLICY,
   decide: async () => {},
+  dismiss: async () => {},
 });
 
 export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [decision, setDecision] = useState<ConsentDecision | null>(null);
+  const [policy, setPolicy] = useState<AnalyticsPolicyState>(DEFAULT_POLICY);
+  const [decision, setDecisionState] = useState<ConsentDecision | null>(null);
+  const [showNotice, setShowNotice] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    loadConsent()
-      .then((stored) => {
+    initAnalytics()
+      .then((resolved) => {
         if (!alive) return;
-        setDecision(stored);
+        setPolicy(resolved);
+        setDecisionState(currentDecision());
+        setShowNotice(shouldShowNotice());
         setReady(true);
       })
       .catch(() => {
-        if (alive) setReady(true);
+        // A policy failure must never keep the app from starting. Falling back
+        // to "off, requires opt-in" is the conservative default.
+        if (alive) {
+          setPolicy(DEFAULT_POLICY);
+          setShowNotice(false);
+          setReady(true);
+        }
       });
     return () => {
       alive = false;
@@ -44,13 +81,29 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const decide = useCallback(async (next: ConsentDecision) => {
-    setDecision(next);
-    await setConsent(next);
+    setDecisionState(next);
+    setShowNotice(false);
+    const resolved = await setDecision(next);
+    setPolicy(resolved);
+  }, []);
+
+  const dismiss = useCallback(async () => {
+    setShowNotice(false);
+    await dismissNotice();
   }, []);
 
   return (
     <AnalyticsContext.Provider
-      value={{ ready, decision, enabled: decision === "granted", decide }}
+      value={{
+        ready,
+        decision,
+        enabled: ready ? isEnabled() && policy.enabled : false,
+        requiresOptIn: policy.requiresOptIn,
+        showNotice,
+        policy,
+        decide,
+        dismiss,
+      }}
     >
       {children}
     </AnalyticsContext.Provider>

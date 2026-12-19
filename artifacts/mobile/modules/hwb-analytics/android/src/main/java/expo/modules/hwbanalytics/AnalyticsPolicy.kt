@@ -26,12 +26,13 @@ object AnalyticsPolicy {
 
   /** event name -> allowed parameter names */
   private val EVENTS: Map<String, Set<String>> = mapOf(
-    "onboarding_complete" to emptySet(),
     "browser_search" to setOf("engine"),
     "ai_block_hidden" to emptySet(),
     "hwb_link_paired" to emptySet(),
     "hwb_link_pair_failed" to setOf("reason"),
     "hwb_link_transfer" to setOf("direction", "result", "size_bucket", "mime_group"),
+    "feature_used" to setOf("feature"),
+    "error_shown" to setOf("area", "kind"),
   )
 
   /** parameter name -> allowed values, when the value must be one of a fixed set */
@@ -42,6 +43,12 @@ object AnalyticsPolicy {
     "result" to setOf("ok", "failed", "cancelled"),
     "size_bucket" to setOf("lt_1mb", "mb_1_10", "mb_10_100", "gte_100mb"),
     "mime_group" to setOf("image", "video", "audio", "document", "archive", "apk", "other"),
+    "feature" to setOf(
+      "tabs", "bookmarks", "history", "vault", "firewall", "scanner",
+      "downloads", "research", "hwb_link", "settings", "privacy",
+    ),
+    "area" to setOf("browser", "hwb_link", "downloads", "vault", "settings", "startup"),
+    "kind" to setOf("network", "timeout", "permission", "parse", "crypto", "storage", "unknown"),
   )
 
   data class Clean(val name: String, val params: Map<String, Any>)

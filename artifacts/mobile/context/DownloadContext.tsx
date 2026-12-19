@@ -9,8 +9,21 @@ import React, {
 } from "react";
 import { Platform } from "react-native";
 
+import { trackError, type ErrorKind } from "@/lib/analytics";
 import { generateId } from "@/lib/generateId";
 import { safeGet, safeSet } from "@/lib/safeStorage";
+
+/**
+ * Maps a download failure to a coarse enum. The error message itself stays on
+ * the device — only the category is ever counted.
+ */
+function classifyDownloadError(message: string): ErrorKind {
+  const m = message.toLowerCase();
+  if (m.includes("permission") || m.includes("denied")) return "permission";
+  if (m.includes("space") || m.includes("enospc") || m.includes("storage")) return "storage";
+  if (m.includes("timeout") || m.includes("timed out")) return "timeout";
+  return "network";
+}
 
 export type DownloadStatus = "pending" | "downloading" | "completed" | "failed" | "cancelled";
 
@@ -152,6 +165,7 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
             if (result) {
               updateDownload(id, { status: "completed", progress: 1, localUri: result.uri });
             } else {
+              trackError("downloads", "unknown");
               updateDownload(id, { status: "failed", error: "Download returned no result" });
             }
           })
@@ -160,6 +174,7 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
             if (msg.includes("cancel") || msg.includes("Cancel")) {
               updateDownload(id, { status: "cancelled" });
             } else {
+              trackError("downloads", classifyDownloadError(msg));
               updateDownload(id, { status: "failed", error: msg });
             }
           })
@@ -167,6 +182,7 @@ export function DownloadProvider({ children }: { children: React.ReactNode }) {
             delete downloadRefs.current[id];
           });
       }).catch((err: Error) => {
+        trackError("downloads", "unknown");
         updateDownload(id, { status: "failed", error: err?.message ?? "Module load failed" });
       });
 

@@ -26,8 +26,8 @@ const KeyboardProvider =
   (({ children }: React.PropsWithChildren) => <>{children}</>);
 
 import { AppLockOverlay } from "@/components/AppLockOverlay";
-import { AnalyticsConsentGate } from "@/components/AnalyticsConsentGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { FeatureTracker } from "@/components/FeatureTracker";
 import { AnalyticsProvider } from "@/context/AnalyticsContext";
 import { AppProvider } from "@/context/AppContext";
 import { BookmarksProvider } from "@/context/BookmarksContext";
@@ -49,27 +49,30 @@ const queryClient = new QueryClient();
 
 function RootLayoutNav() {
   return (
-    <Stack screenOptions={{ headerBackTitle: "Back" }}>
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen name="settings" options={{ title: "Settings", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="about" options={{ title: "About & Manifesto", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="tabs-overview" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="bookmarks" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="history" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="research" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="vault" options={{ title: "Password Vault", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="privacy" options={{ title: "Privacy Policy", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="safety" options={{ title: "Safety & Privacy", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="downloads" options={{ title: "Downloads", headerBackTitle: "More", presentation: "card" }} />
-      <Stack.Screen name="firewall" options={{ headerShown: false, presentation: "card" }} />
-      <Stack.Screen name="profiles" options={{ headerShown: false, presentation: "card" }} />
-      <Stack.Screen name="sessions" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="scanner" options={{ headerShown: false, presentation: "card" }} />
-      <Stack.Screen name="extensions" options={{ headerShown: false, presentation: "card" }} />
-      <Stack.Screen name="clipboard" options={{ headerShown: false, presentation: "modal" }} />
-      <Stack.Screen name="human-bridge" options={{ title: "HWB Link", headerShown: false }} />
-      <Stack.Screen name="human-bridge-device" options={{ title: "Trusted PC", headerShown: false }} />
-    </Stack>
+    <>
+      <FeatureTracker />
+      <Stack screenOptions={{ headerBackTitle: "Back" }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ title: "Settings", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="about" options={{ title: "About & Manifesto", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="tabs-overview" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="bookmarks" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="history" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="research" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="vault" options={{ title: "Password Vault", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="privacy" options={{ title: "Privacy Policy", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="safety" options={{ title: "Safety & Privacy", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="downloads" options={{ title: "Downloads", headerBackTitle: "More", presentation: "card" }} />
+        <Stack.Screen name="firewall" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="profiles" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="sessions" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="scanner" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="extensions" options={{ headerShown: false, presentation: "card" }} />
+        <Stack.Screen name="clipboard" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="human-bridge" options={{ title: "HWB Link", headerShown: false }} />
+        <Stack.Screen name="human-bridge-device" options={{ title: "Trusted PC", headerShown: false }} />
+        </Stack>
+    </>
   );
 }
 
@@ -93,42 +96,40 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <SafetyProvider>
-            <DownloadProvider>
-              <FirewallProvider>
-                <ProfileProvider>
-                  <ExtensionsProvider>
-                    <SessionProvider>
-                      <ClipboardProvider>
-                        <AppProvider>
-                          <HistoryProvider>
-                            <BookmarksProvider>
-                              <TabsProvider>
-                                <ResearchProvider>
-                                  <VaultProvider>
-                                    <GestureHandlerRootView>
-                                      <KeyboardProvider>
-                                        <RootLayoutNav />
-                                      </KeyboardProvider>
-                                    </GestureHandlerRootView>
-                                  </VaultProvider>
-                                </ResearchProvider>
-                              </TabsProvider>
-                            </BookmarksProvider>
-                          </HistoryProvider>
-                          <AnalyticsProvider>
-                            <AppLockOverlay />
-                            <AnalyticsConsentGate />
-                          </AnalyticsProvider>
-                        </AppProvider>
-                        <AppLockOverlay />
-                      </ClipboardProvider>
-                    </SessionProvider>
-                  </ExtensionsProvider>
-                </ProfileProvider>
-              </FirewallProvider>
-            </DownloadProvider>
+          <AnalyticsProvider>
+            <SafetyProvider>
+              <DownloadProvider>
+                <FirewallProvider>
+                  <ProfileProvider>
+                    <ExtensionsProvider>
+                      <SessionProvider>
+                        <ClipboardProvider>
+                          <AppProvider>
+                            <HistoryProvider>
+                              <BookmarksProvider>
+                                <TabsProvider>
+                                  <ResearchProvider>
+                                    <VaultProvider>
+                                      <GestureHandlerRootView>
+                                        <KeyboardProvider>
+                                          <RootLayoutNav />
+                                        </KeyboardProvider>
+                                      </GestureHandlerRootView>
+                                    </VaultProvider>
+                                  </ResearchProvider>
+                                </TabsProvider>
+                              </BookmarksProvider>
+                            </HistoryProvider>
+                          </AppProvider>
+                          <AppLockOverlay />
+                        </ClipboardProvider>
+                      </SessionProvider>
+                    </ExtensionsProvider>
+                  </ProfileProvider>
+                </FirewallProvider>
+              </DownloadProvider>
           </SafetyProvider>
+          </AnalyticsProvider>
         </QueryClientProvider>
       </ErrorBoundary>
     </SafeAreaProvider>

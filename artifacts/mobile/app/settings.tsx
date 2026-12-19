@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   Alert,
   Platform,
@@ -16,25 +16,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SearchEngine, ThemeMode, useApp } from "@/context/AppContext";
 import { useAnalytics } from "@/context/AnalyticsContext";
 import { useHistory } from "@/context/HistoryContext";
+import { policyDescription } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
 export default function SettingsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { settings, updateSettings, resetData } = useApp();
-  const { enabled: analyticsEnabled, decide } = useAnalytics();
+  const { enabled: analyticsEnabled, decide, policy } = useAnalytics();
   const { clearHistory } = useHistory();
   const [resetting, setResetting] = useState(false);
   const [clearing, setClearing] = useState(false);
-  const [currentIp, setCurrentIp] = useState<string | null>(null);
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
-
-  useEffect(() => {
-    fetch("https://api.ipify.org?format=json")
-      .then((r) => r.json())
-      .then((d) => setCurrentIp(d.ip))
-      .catch(() => setCurrentIp("Unavailable"));
-  }, []);
 
   const engines: Array<{ value: SearchEngine; label: string }> = [
     { value: "google_web", label: "Google Web Mode (udm=14)" },
@@ -147,22 +140,6 @@ export default function SettingsScreen() {
         {/* ── Privacy ── */}
         <SectionLabel label="Privacy" colors={colors} />
         <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {/* Current IP row */}
-          <View style={styles.ipRow}>
-            <View style={styles.ipLeft}>
-              <Text style={[styles.optionLabel, { color: colors.foreground }]}>Your IP Address</Text>
-              <Text style={[styles.ipValue, { color: colors.mutedForeground }]}>
-                {currentIp ?? "Fetching…"}
-              </Text>
-            </View>
-            <View style={[styles.ipBadge, { backgroundColor: "#FFB02018", borderColor: "#FFB02040" }]}>
-              <Feather name="wifi" size={11} color="#FFB020" />
-              <Text style={[styles.ipBadgeText, { color: "#FFB020" }]}>Visible</Text>
-            </View>
-          </View>
-
-          <Sep colors={colors} indent={0} />
-
           <ToggleRow
             label="Usage analytics"
             desc="Anonymous feature counts. Off unless you allow it."
@@ -260,16 +237,6 @@ const styles = StyleSheet.create({
   toggleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 12, gap: 12 },
   toggleText: { flex: 1, gap: 2 },
   sep: { height: StyleSheet.hairlineWidth },
-
-  // IP rows
-  ipRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 13, gap: 10 },
-  ipLeft: { flex: 1, gap: 2 },
-  ipValue: { fontSize: 13, fontFamily: "Inter_600SemiBold", letterSpacing: 0.5 },
-  ipBadge: {
-    flexDirection: "row", alignItems: "center", gap: 4,
-    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1,
-  },
-  ipBadgeText: { fontSize: 10, fontFamily: "Inter_700Bold" },
 
   // Action buttons
   actionBtn: {

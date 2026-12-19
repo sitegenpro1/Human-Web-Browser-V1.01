@@ -9,9 +9,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * Minimal Firebase Analytics bridge.
  *
- * Collection starts disabled (see this module's AndroidManifest meta-data) and
- * is only switched on by an explicit call to setEnabled(true) after the user has
- * opted in. Every failure path is swallowed: analytics is never allowed to crash
+ * Collection starts disabled (see this module's AndroidManifest meta-data) so
+ * that nothing is ever collected before the JavaScript layer has resolved the
+ * consent policy. The JS layer then calls setEnabled(true) where the policy
+ * allows collection, or leaves it off where prior consent is required.
+ * Every failure path is swallowed: analytics is never allowed to crash
  * or block the app, and a missing google-services.json simply means the SDK is
  * unavailable.
  */

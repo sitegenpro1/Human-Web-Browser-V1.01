@@ -1,93 +1,140 @@
 import { Platform } from "react-native";
 
 import native from "@/modules/hwb-analytics";
+import {
+  policyDescription,
+  readRegion,
+  resolvePolicy,
+  type AnalyticsPolicyState,
+  type ConsentDecision,
+} from "./analyticsConsent";
 import { mimeGroup, sanitizeEvent, sizeBucket } from "./analyticsPolicy";
 import { safeGet, safeSet } from "./safeStorage";
 
 /**
- * Opt-in analytics.
+ * Product analytics, on by default where permitted.
  *
- * Nothing is collected until the user taps Allow. The consent decision, the
- * event allowlist here and a second identical allowlist in Kotlin
- * (AnalyticsPolicy.kt) are the only things standing between the app and the
- * Firebase SDK, so they are deliberately narrow.
+ * Consent model (see lib/analyticsConsent.ts for the policy itself):
+ *   - No decision + region does not require consent  -> collection ON
+ *   - No decision + region requires consent / unknown -> OFF, non-blocking notice
+ *   - "denied"  -> OFF, permanently, until the user turns it back on
+ *   - "granted" -> ON
  *
- * What is never sent: URLs, search terms, AI prompts, page content, messages,
- * file names, file paths, IP addresses, credentials, or anything typed by the
- * user. Parameters are short enum tokens only.
+ * The native SDK ships with collection disabled (firebase_analytics_collection_enabled
+ * = false in the module manifest) and is switched on here, per policy. That order
+ * is deliberate: a user in a consent-required region is never collected from
+ * before the policy has been evaluated, even for the few hundred milliseconds
+ * between process start and this module running.
+ *
+ * What is never sent: URLs, search terms, AI prompts or responses, page content,
+ * messages, file names, file paths, IP addresses, credentials, or anything typed
+ * by the user. Parameters are short enum tokens only, enforced twice — here and
+ * again in Kotlin (AnalyticsPolicy.kt) — so a bug on either side cannot leak.
+ *
+ * Operational/security diagnostics stay on the device. Nothing in this file
+ * uploads logs, stack traces or error messages; only the coarse enums below.
  */
 
-export type ConsentDecision = "granted" | "denied";
-
 const CONSENT_KEY = "hwb_analytics_consent_v1";
-const ONCE_KEY = "hwb_analytics_once_v1";
+const NOTICE_DISMISSED_KEY = "hwb_analytics_notice_dismissed_v1";
 
+export type { ConsentDecision } from "./analyticsConsent";
+export { policyDescription, type AnalyticsPolicyState } from "./analyticsConsent";
 export { mimeGroup, sanitizeEvent, sizeBucket };
 export type { CleanEvent } from "./analyticsPolicy";
 
-let consent: ConsentDecision | null = null;
+let decision: ConsentDecision | null = null;
+let noticeDismissed = false;
 let ready = false;
+let initialized = false;
+
+let state: AnalyticsPolicyState = {
+  enabled: false,
+  requiresOptIn: true,
+  reason: "unknown_region",
+  region: null,
+};
 
 export function isReady(): boolean {
   return ready;
 }
 
-export function isGranted(): boolean {
-  return consent === "granted";
+export function isEnabled(): boolean {
+  return state.enabled;
 }
 
-export function currentConsent(): ConsentDecision | null {
-  return consent;
+export function getPolicy(): AnalyticsPolicyState {
+  return state;
 }
 
-/** Reads the stored decision and applies it to the SDK. Safe to call twice. */
-export async function loadConsent(): Promise<ConsentDecision | null> {
-  const stored = await safeGet<ConsentDecision | null>(CONSENT_KEY, null);
-  consent = stored === "granted" || stored === "denied" ? stored : null;
-  ready = true;
-
-  if (consent === "granted") {
-    try {
-      native?.setEnabled(true);
-    } catch {
-      /* analytics is optional */
-    }
-    await fireOnboardingComplete();
-  } else if (consent === "denied") {
-    try {
-      native?.setEnabled(false);
-    } catch {
-      /* ignore */
-    }
-  }
-  return consent;
+export function currentDecision(): ConsentDecision | null {
+  return decision;
 }
 
-/** Records a decision and switches the SDK accordingly. */
-export async function setConsent(decision: ConsentDecision): Promise<void> {
-  consent = decision;
-  ready = true;
-  await safeSet(CONSENT_KEY, decision);
+/**
+ * True when the user must be asked before anything is collected and has not
+ * answered or dismissed the notice yet. Drives a NON-BLOCKING inline notice.
+ */
+export function shouldShowNotice(): boolean {
+  return ready && state.requiresOptIn && decision === null && !noticeDismissed;
+}
 
+/** Applies a decision to the native SDK. Never throws. */
+function applyToSdk(enabled: boolean): void {
   try {
-    // Disabling also purges anything already queued on the device.
-    native?.setEnabled(decision === "granted");
+    native?.setEnabled(enabled);
   } catch {
-    /* ignore */
-  }
-
-  if (decision === "granted") {
-    await fireOnboardingComplete();
+    /* analytics is optional; it must never affect app behaviour */
   }
 }
 
 /**
- * Sends one allowlisted event. Silent no-op when analytics is unavailable or the
- * user has not opted in.
+ * Reads the stored decision, resolves the region policy and applies it to the
+ * SDK. Idempotent: a second call returns the cached state.
+ */
+export async function initAnalytics(): Promise<AnalyticsPolicyState> {
+  if (initialized) return state;
+
+  const stored = await safeGet<ConsentDecision | null>(CONSENT_KEY, null);
+  decision = stored === "granted" || stored === "denied" ? stored : null;
+  noticeDismissed = (await safeGet<boolean>(NOTICE_DISMISSED_KEY, false)) === true;
+
+  const { region } = readRegion();
+  state = resolvePolicy(decision, region);
+
+  // Only enable at startup. Never call setEnabled(false) here: the native side
+  // purges queued data on disable, and the SDK is already off by default via the
+  // module manifest, so a repeated disable would just churn the app instance id.
+  if (state.enabled) applyToSdk(true);
+  ready = true;
+  initialized = true;
+  return state;
+}
+
+/** Records an explicit decision and switches collection accordingly. */
+export async function setDecision(next: ConsentDecision): Promise<AnalyticsPolicyState> {
+  decision = next;
+  await safeSet(CONSENT_KEY, next);
+  state = resolvePolicy(next, state.region);
+  applyToSdk(state.enabled);
+  ready = true;
+  initialized = true;
+  return state;
+}
+
+/** Hides the non-blocking notice without changing the (still off) policy. */
+export async function dismissNotice(): Promise<void> {
+  noticeDismissed = true;
+  await safeSet(NOTICE_DISMISSED_KEY, true);
+}
+
+/**
+ * Sends one allowlisted event. Silent no-op when analytics is unavailable or
+ * disabled. Never throws into UI code.
  */
 export function track(name: string, params?: Record<string, unknown>): void {
   if (Platform.OS !== "android") return;
-  if (consent !== "granted") return;
+  if (!state.enabled) return;
 
   const clean = sanitizeEvent(name, params);
   if (!clean) return;
@@ -99,19 +146,6 @@ export function track(name: string, params?: Record<string, unknown>): void {
   }
 }
 
-/** Fires at most once per install, for events that describe a first-time state. */
-async function trackOnce(id: string, name: string, params?: Record<string, unknown>): Promise<void> {
-  const fired = await safeGet<string[]>(ONCE_KEY, []);
-  if (fired.includes(id)) return;
-  await safeSet(ONCE_KEY, [...fired, id]);
-  track(name, params);
-}
-
-/** The consent prompt is the only first-run flow; answering it completes setup. */
-async function fireOnboardingComplete(): Promise<void> {
-  await trackOnce("onboarding_complete", "onboarding_complete");
-}
-
 // ---------------------------------------------------------------------------
 // Typed helpers — the only call sites the rest of the app should use
 // ---------------------------------------------------------------------------
@@ -120,6 +154,11 @@ export function trackSearch(engine: string): void {
   track("browser_search", { engine });
 }
 
+/**
+ * Emitted at most once per app session, the first time AI content is hidden.
+ * This measures "sessions where AI was hidden", not raw element counts — the
+ * on-device counter in AppContext tracks the per-element number locally.
+ */
 let aiHiddenThisSession = false;
 export function trackAiHidden(): void {
   if (aiHiddenThisSession) return;
@@ -146,6 +185,37 @@ export function trackTransfer(input: {
     direction: input.direction,
     result: input.ok ? "ok" : input.cancelled ? "cancelled" : "failed",
     size_bucket: sizeBucket(input.size),
+    mime_type: undefined, // explicitly never sent; only the coarse group below
     mime_group: mimeGroup(input.mimeType),
   });
+}
+
+export type Feature =
+  | "tabs"
+  | "bookmarks"
+  | "history"
+  | "vault"
+  | "firewall"
+  | "scanner"
+  | "downloads"
+  | "research"
+  | "hwb_link"
+  | "settings"
+  | "privacy";
+
+/** Feature adoption. Enum only — no screen titles, no route params. */
+export function trackFeature(feature: Feature): void {
+  track("feature_used", { feature });
+}
+
+export type ErrorArea = "browser" | "hwb_link" | "downloads" | "vault" | "settings" | "startup";
+export type ErrorKind = "network" | "timeout" | "permission" | "parse" | "crypto" | "storage" | "unknown";
+
+/**
+ * Coarse user-visible failure signal. Deliberately carries no message, no stack
+ * trace, no URL and no identifier — a failure taxonomy, not a crash report.
+ * Crash reporting would be a separate system with its own disclosure.
+ */
+export function trackError(area: ErrorArea, kind: ErrorKind): void {
+  track("error_shown", { area, kind });
 }
