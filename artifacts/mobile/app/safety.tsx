@@ -1,7 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as LocalAuthentication from "expo-local-authentication";
-import { Stack } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -102,7 +101,6 @@ export default function SafetyScreen() {
       contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 40 }]}
       showsVerticalScrollIndicator={false}
     >
-      <Stack.Screen options={{ title: "Safety & Privacy", headerBackTitle: "More" }} />
 
       {/* Protection */}
       <SectionLabel label="Protection" colors={colors} />

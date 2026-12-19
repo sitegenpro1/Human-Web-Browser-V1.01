@@ -1,6 +1,5 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { Stack } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
@@ -86,7 +85,6 @@ export default function SettingsScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Settings", headerBackTitle: "More" }} />
       <ScrollView
         style={[styles.flex, { backgroundColor: colors.background }]}
         contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 40 }]}

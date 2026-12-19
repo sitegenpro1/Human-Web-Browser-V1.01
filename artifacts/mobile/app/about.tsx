@@ -1,4 +1,3 @@
-import { Stack } from "expo-router";
 import React from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -41,7 +40,6 @@ export default function AboutScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "About & Manifesto", headerBackTitle: "More" }} />
       <ScrollView
         style={[styles.flex, { backgroundColor: colors.background }]}
         contentContainerStyle={[styles.content, { paddingBottom: bottomPad + 40 }]}

@@ -1,7 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { Stack } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
@@ -81,7 +80,6 @@ export default function VaultScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Password Vault", headerBackTitle: "More" }} />
       <View style={[styles.flex, { backgroundColor: colors.background }]}>
         {/* Header info bar */}
         <View style={[styles.infoBar, { backgroundColor: "#7B5CFF15", borderBottomColor: colors.border }]}>

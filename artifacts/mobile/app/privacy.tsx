@@ -1,13 +1,6 @@
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import React from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColors } from "@/hooks/useColors";
@@ -73,37 +66,18 @@ const SECTIONS = [
 export default function PrivacyScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
 
+  // The native stack header already renders this route's title and back button
+  // (see app/_layout.tsx). Drawing a second bar here produced two stacked
+  // headers on the Privacy Policy screen.
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + 12,
-            backgroundColor: colors.toolbar,
-            borderBottomColor: colors.border,
-          },
-        ]}
-      >
-        <Pressable
-          style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.5 : 1 }]}
-          onPress={() => router.back()}
-        >
-          <Feather name="arrow-left" size={20} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Privacy Policy</Text>
-        <View style={styles.backBtn} />
-      </View>
-
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={[styles.heroBadge, { backgroundColor: colors.primary + "18", borderColor: colors.primary + "40" }]}>
           <Feather name="shield" size={28} color={colors.primary} />
-          <Text style={[styles.heroTitle, { color: colors.primary }]}>Your Privacy First</Text>
           <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
             100% local-first · No servers · No tracking
           </Text>
@@ -129,16 +103,6 @@ export default function PrivacyScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-  },
-  backBtn: { width: 40, alignItems: "flex-start" },
-  headerTitle: { fontSize: 17, fontFamily: "Inter_700Bold" },
   content: { paddingHorizontal: 16, paddingTop: 20, gap: 12 },
   heroBadge: {
     borderRadius: 18,
@@ -148,7 +112,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 4,
   },
-  heroTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
   heroSub: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
   card: {
     borderRadius: 14,
