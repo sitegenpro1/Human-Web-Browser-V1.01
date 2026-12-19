@@ -3,6 +3,8 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import WebView, { WebViewNavigation } from "react-native-webview";
 
+import { isBenignNavigationAbort, shouldApplySource } from "@/lib/navigationSource";
+
 export type BrowserViewHandle = {
   goBack: () => void;
   goForward: () => void;
@@ -1298,6 +1300,9 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
   extraInjectedJSRef.current = extraInjectedJS;
   const [hasError, setHasError] = useState(false);
   const [errorInfo, setErrorInfo] = useState<BrowserError | null>(null);
+  // The URI actually handed to the WebView. Kept separate from the `url` prop
+  // because the prop also echoes navigations the WebView started itself.
+  const [sourceUri, setSourceUri] = useState(url);
   const currentUrlRef = useRef(url);
   const prevSourceUrlRef = useRef(url);
   const forceDarkModeRef = useRef(forceDarkMode);
@@ -1311,6 +1316,21 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
       setHasError(false);
       setErrorInfo(null);
     }
+  }, [url]);
+
+  // Point the WebView at a URL only when the URL came from OUTSIDE the WebView
+  // (address bar, tab switch, udm correction, "Try again").
+  //
+  // `url` is also updated from onNavigationStateChange, which fires on
+  // onPageStarted — before the navigation commits. WebView.getUrl() still
+  // returns the PREVIOUS page at that moment, so react-native-webview's
+  // `previousUrl == url` guard in loadSource() does not match and it issues a
+  // second loadUrl() that cancels the navigation already in flight. App-started
+  // navigations are unaffected (nothing is in flight when the prop changes),
+  // which is why only WebView-started ones broke: Google's "More search results"
+  // pagination, and result links.
+  useEffect(() => {
+    if (shouldApplySource(url, currentUrlRef.current)) setSourceUri(url);
   }, [url]);
 
   // Re-apply / lift the private shield when the flag flips on the SAME mounted
@@ -1501,21 +1521,28 @@ function handleNavChange(state: WebViewNavigation) {
   function handleError(event: any) {
     const code = event.nativeEvent?.code ?? -1;
     const statusCode = event.nativeEvent?.statusCode;
+    const description = String(event.nativeEvent?.description ?? "");
     const errUrl = event.nativeEvent?.url ?? url;
+    // An aborted load is not a failure. Android reports a navigation cancelled by
+    // a newer load as ERROR_UNKNOWN (-1) with "net::ERR_ABORTED" in the
+    // description, not as the iOS-style -3, so matching the code alone let
+    // aborts through and replaced a perfectly good page with the error screen.
+    const isAbort = isBenignNavigationAbort({ code, description });
     if (__DEV__) {
+      // Code and status only: the failing URL is never logged, so a dev build
+      // cannot record a search query or a browsed page.
       console.log(
-        `[WEBVIEW-ERROR] code: ${code} status: ${statusCode ?? "-"} url: ${errUrl}` +
-          (code === -3 ? " (ERR_ABORTED ignored)" : "")
+        `[WEBVIEW-ERROR] code: ${code} status: ${statusCode ?? "-"}` +
+          (isAbort ? " (aborted, ignored)" : "")
       );
     }
-    if (code === -3) {
+    if (isAbort) {
       onLoadEnd?.();
       return;
     }
     const err: BrowserError = {
       description:
-        event.nativeEvent?.description ??
-        (statusCode ? `The page returned HTTP ${statusCode}` : "Failed to load page"),
+        description || (statusCode ? `The page returned HTTP ${statusCode}` : "Failed to load page"),
       code,
       url: errUrl,
     };
@@ -1525,90 +1552,95 @@ function handleNavChange(state: WebViewNavigation) {
     onError?.(err);
   }
 
-  if (hasError && errorInfo) {
-    return (
-      <View style={styles.error}>
-        <View style={styles.errorIcon}>
-          <Feather name="wifi-off" size={36} color="#6B6B80" />
-        </View>
-        <Text style={styles.errorTitle}>Can't reach this page</Text>
-        <Text style={styles.errorMsg} numberOfLines={4}>{errorInfo.description}</Text>
-        <Text style={styles.errorUrl} numberOfLines={2}>{errorInfo.url}</Text>
-        <Pressable
-          style={({ pressed }) => [styles.retryBtn, { opacity: pressed ? 0.7 : 1 }]}
-          onPress={() => {
-            setHasError(false);
-            setErrorInfo(null);
-            webViewRef.current?.reload();
-          }}
-        >
-          <Feather name="refresh-cw" size={13} color="#7B5CFF" />
-          <Text style={styles.retryText}>Try again</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
+  // The WebView stays mounted underneath the error screen. The previous version
+  // returned early, which unmounted the live WebView: "Try again" then called
+  // reload() on a null ref, so the retry did nothing at all.
   return (
-    <WebView<{}>
-      ref={webViewRef}
-      source={{ uri: url }}
-      // Diagnostic-only: WebView DevTools. Gated on an env var that is set ONLY in
-      // the `diagnostic` EAS profile, so production builds compile this to `false`
-      // and never expose DevTools. Remove this line to drop the capability.
-      webviewDebuggingEnabled={process.env.EXPO_PUBLIC_NAV_TRACE === "1"}
-      javaScriptEnabled
-      domStorageEnabled
-      allowsInlineMediaPlayback
-      mediaPlaybackRequiresUserAction={false}
-      injectedJavaScriptBeforeContentLoaded={
-        // Private shield goes first and unconditionally: it must be in place
-        // before the page's own scripts touch storage. It is NOT part of the
-        // frozen AI region.
-        (isPrivate ? PRIVATE_SESSION_SCRIPT : "") +
-        (isGoogleSearch(url) && !isSensitivePage(url) ? GOOGLE_AI_HIDE_SCRIPT : "")
-      }
-      onNavigationStateChange={handleNavChange}
-      onLoadStart={onLoadStart}
-      onLoad={handleLoad}
-      onLoadProgress={({ nativeEvent }) => onLoadProgress?.(nativeEvent.progress)}
-      onError={handleError}
-      onHttpError={(event) => {
-        // HTTP status errors (403/429 challenge pages, consent interstitials,
-        // 404s) are still renderable pages — replacing them with the error
-        // screen destroyed Google anti-bot challenges and consent pages.
-        // The native error UI is reserved for genuine network failures (onError).
-        if (__DEV__) {
-          console.log(`[WEBVIEW-HTTP] status: ${event.nativeEvent.statusCode} url: ${event.nativeEvent.url}`);
+    <View style={styles.container}>
+      <WebView<{}>
+        ref={webViewRef}
+        source={{ uri: sourceUri }}
+        // Diagnostic-only: WebView DevTools. Gated on an env var that is set ONLY in
+        // the `diagnostic` EAS profile, so production builds compile this to `false`
+        // and never expose DevTools. Remove this line to drop the capability.
+        webviewDebuggingEnabled={process.env.EXPO_PUBLIC_NAV_TRACE === "1"}
+        javaScriptEnabled
+        domStorageEnabled
+        allowsInlineMediaPlayback
+        mediaPlaybackRequiresUserAction={false}
+        injectedJavaScriptBeforeContentLoaded={
+          // Private shield goes first and unconditionally: it must be in place
+          // before the page's own scripts touch storage. It is NOT part of the
+          // frozen AI region.
+          (isPrivate ? PRIVATE_SESSION_SCRIPT : "") +
+          (isGoogleSearch(url) && !isSensitivePage(url) ? GOOGLE_AI_HIDE_SCRIPT : "")
         }
-      }}
-      onShouldStartLoadWithRequest={handleShouldStartLoad}
-      onMessage={handleMessage}
-      // @ts-expect-error — onPermissionRequest exists on Android WebView but is absent from community types
-      onPermissionRequest={(event: any) => {
-        const ne = event.nativeEvent ?? {};
-        onPermissionRequest?.({
-          origin: ne.origin ?? "unknown",
-          resources: ne.resources ?? [],
-          grant: () => { try { ne.grant?.(ne.resources ?? []); } catch {} },
-          deny: () => { try { ne.deny?.(); } catch {} },
-        });
-      }}
-      style={styles.webview}
-      contentInsetAdjustmentBehavior="never"
-      automaticallyAdjustContentInsets={false}
-      cacheEnabled={!isPrivate}
-      cacheMode={isPrivate ? "LOAD_NO_CACHE" : "LOAD_DEFAULT"}
-      nestedScrollEnabled
-      overScrollMode="never"
-      directionalLockEnabled
-      userAgent={customUserAgent ?? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"}
-      androidLayerType="hardware"
-    />
+        onNavigationStateChange={handleNavChange}
+        onLoadStart={onLoadStart}
+        onLoad={handleLoad}
+        onLoadProgress={({ nativeEvent }) => onLoadProgress?.(nativeEvent.progress)}
+        onError={handleError}
+        onHttpError={(event) => {
+          // HTTP status errors (403/429 challenge pages, consent interstitials,
+          // 404s) are still renderable pages — replacing them with the error
+          // screen destroyed Google anti-bot challenges and consent pages.
+          // The native error UI is reserved for genuine network failures (onError).
+          if (__DEV__) {
+            // Status only: never the URL (see the note in handleError).
+            console.log(`[WEBVIEW-HTTP] status: ${event.nativeEvent.statusCode}`);
+          }
+        }}
+        onShouldStartLoadWithRequest={handleShouldStartLoad}
+        onMessage={handleMessage}
+        // @ts-expect-error — onPermissionRequest exists on Android WebView but is absent from community types
+        onPermissionRequest={(event: any) => {
+          const ne = event.nativeEvent ?? {};
+          onPermissionRequest?.({
+            origin: ne.origin ?? "unknown",
+            resources: ne.resources ?? [],
+            grant: () => { try { ne.grant?.(ne.resources ?? []); } catch {} },
+            deny: () => { try { ne.deny?.(); } catch {} },
+          });
+        }}
+        style={styles.webview}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        cacheEnabled={!isPrivate}
+        cacheMode={isPrivate ? "LOAD_NO_CACHE" : "LOAD_DEFAULT"}
+        nestedScrollEnabled
+        overScrollMode="never"
+        directionalLockEnabled
+        userAgent={customUserAgent ?? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"}
+        androidLayerType="hardware"
+        />
+
+      {hasError && errorInfo && (
+        <View style={[StyleSheet.absoluteFill, styles.error]}>
+          <View style={styles.errorIcon}>
+            <Feather name="wifi-off" size={36} color="#6B6B80" />
+          </View>
+          <Text style={styles.errorTitle}>Can't reach this page</Text>
+          <Text style={styles.errorMsg} numberOfLines={4}>{errorInfo.description}</Text>
+          <Text style={styles.errorUrl} numberOfLines={2}>{errorInfo.url}</Text>
+          <Pressable
+            style={({ pressed }) => [styles.retryBtn, { opacity: pressed ? 0.7 : 1 }]}
+            onPress={() => {
+              setHasError(false);
+              setErrorInfo(null);
+              webViewRef.current?.reload();
+            }}
+          >
+            <Feather name="refresh-cw" size={13} color="#7B5CFF" />
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
+  container: { flex: 1 },
   webview: { flex: 1, backgroundColor: "#FFFFFF" },
   error: {
     flex: 1,
