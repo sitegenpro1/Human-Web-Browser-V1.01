@@ -71,7 +71,7 @@ export default function SessionsScreen() {
         </Pressable>
         <View style={styles.headerTitle}>
           <Text style={[styles.title, { color: colors.foreground }]}>Session Capsules</Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>{sessions.capsules.length} saved sessions</Text>
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>{sessions.capsules.length} saved pages</Text>
         </View>
         {sessions.capsules.length > 0 && (
           <Pressable
@@ -110,7 +110,7 @@ export default function SessionsScreen() {
           <Feather name="layers" size={48} color={colors.mutedForeground} />
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Capsules Yet</Text>
           <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
-            Long-press any page in the browser to save it as a session capsule
+            Open the page menu (the more button in the browser) and choose Save Session Capsule
           </Text>
         </View>
       ) : (

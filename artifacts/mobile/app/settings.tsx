@@ -99,28 +99,6 @@ export default function SettingsScreen() {
           ))}
         </OptionGroup>
 
-        <SectionLabel label="Behavior" colors={colors} />
-        <OptionGroup colors={colors}>
-          <ToggleRow
-            label="Strict Mode"
-            desc="Warn about heavily reported domains"
-            value={settings.strictMode}
-            onChange={(v) => { updateSettings({ strictMode: v }); Haptics.selectionAsync(); }}
-            accentColor={colors.primary}
-            colors={colors}
-          />
-          <Sep colors={colors} indent={16} />
-          <ToggleRow
-            label="Open in New Tab"
-            desc="Opens links in a new browser tab (web)"
-            value={settings.openInNewTab}
-            onChange={(v) => { updateSettings({ openInNewTab: v }); Haptics.selectionAsync(); }}
-            accentColor={colors.primary}
-            colors={colors}
-          />
-          <Sep colors={colors} indent={16} />
-        </OptionGroup>
-
         <SectionLabel label="Theme" colors={colors} />
         <OptionGroup colors={colors}>
           {themes.map((t, i) => (

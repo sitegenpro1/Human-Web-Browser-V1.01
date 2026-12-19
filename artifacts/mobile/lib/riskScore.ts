@@ -73,9 +73,9 @@ export function tierCopy(tier: DomainRiskTier): string {
     case "warn":
       return "This domain has multiple community reports. Be careful.";
     case "hide_strict":
-      return "Strict Mode would hide this domain by default.";
+      return "Many community reports on this domain. Consider staying away.";
     case "block_strict":
-      return "Strict Mode would block this domain unless you choose to open it.";
+      return "Very many community reports on this domain. Strongly consider staying away.";
   }
 }
 
@@ -84,8 +84,8 @@ export function tierLabel(tier: DomainRiskTier): string {
     case "clean": return "Clean";
     case "watch": return "Watch";
     case "warn": return "Warn";
-    case "hide_strict": return "Hide (Strict)";
-    case "block_strict": return "Block (Strict)";
+    case "hide_strict": return "High risk";
+    case "block_strict": return "Severe risk";
   }
 }
 

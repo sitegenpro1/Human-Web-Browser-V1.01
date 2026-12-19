@@ -43,7 +43,7 @@ export default function ReportScreen() {
     setIsSubmitting(true);
     const result = await addReport({ inputUrl: trimmed, category, note: note.trim() || undefined });
     setIsSubmitting(false);
-    if (!result.success) { setError(result.error ?? "Could not submit."); return; }
+    if (!result.success) { setError(result.error ?? "Could not save."); return; }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setSuccess(true);
     setInputUrl("");
@@ -71,7 +71,7 @@ export default function ReportScreen() {
           <View style={[styles.successRow, { backgroundColor: colors.clean + "20" }]}>
             <Feather name="check-circle" size={14} color={colors.clean} />
             <Text style={[styles.successText, { color: colors.clean }]}>
-              Report submitted. Thank you for contributing.
+              Report saved on this device. It counts toward this app's reputation score.
             </Text>
           </View>
         )}
@@ -141,7 +141,7 @@ export default function ReportScreen() {
         <View style={[styles.disclaimerBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Feather name="info" size={12} color={colors.mutedForeground} />
           <Text style={[styles.disclaimerText, { color: colors.mutedForeground }]}>
-            Reports are community signals, not confirmed accusations. We use "AI-like" and "community-reported" — not "confirmed AI." Limits: 3 reports per domain/day, 25 total/day.
+            Reports are community signals, not confirmed accusations. We use "AI-like" and "community-reported" — not "confirmed AI." Limits: 3 reports per domain/day, 25 total/day. Reports stay on this device.
           </Text>
         </View>
 
@@ -154,7 +154,7 @@ export default function ReportScreen() {
           disabled={isSubmitting}
         >
           <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>
-            {isSubmitting ? "Submitting..." : "Submit Report"}
+            {isSubmitting ? "Saving..." : "Save Report"}
           </Text>
         </Pressable>
       </ScrollView>

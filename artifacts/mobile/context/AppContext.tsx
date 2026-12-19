@@ -20,10 +20,21 @@ import {
   emptyCategoryCounts,
 } from "@/lib/riskScore";
 import { safeGet, safeRemove, safeSet } from "@/lib/safeStorage";
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  obsoleteSettingKeys,
+  type SearchEngineSetting,
+  type ThemeSetting,
+  type UserSettings,
+} from "@/lib/settingsSchema";
 
 export type { ReportCategory, DomainRiskTier, DomainReputation };
-export type SearchEngine = "google_web" | "duckduckgo" | "brave";
-export type ThemeMode = "dark" | "light" | "system";
+// Re-exported so existing imports keep working; the schema itself lives in
+// lib/settingsSchema.ts where the upgrade path is unit-tested.
+export type { UserSettings } from "@/lib/settingsSchema";
+export type SearchEngine = SearchEngineSetting;
+export type ThemeMode = ThemeSetting;
 
 export type Report = {
   id: string;
@@ -33,20 +44,6 @@ export type Report = {
   note?: string;
   createdAt: string;
   reporterLocalId: string;
-};
-
-export type UserSettings = {
-  defaultSearchEngine: SearchEngine;
-  strictMode: boolean;
-  openInNewTab: boolean;
-  theme: ThemeMode;
-};
-
-const DEFAULT_SETTINGS: UserSettings = {
-  defaultSearchEngine: "google_web",
-  strictMode: false,
-  openInNewTab: true,
-  theme: "dark",
 };
 
 const KEYS = {
@@ -98,7 +95,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async function load() {
       try {
         const [s, r, bd, td, rid, aic] = await Promise.all([
-          safeGet<UserSettings>(KEYS.settings, DEFAULT_SETTINGS),
+          safeGet<unknown>(KEYS.settings, DEFAULT_SETTINGS),
           safeGet<Report[]>(KEYS.reports, []),
           safeGet<string[]>(KEYS.blockedDomains, []),
           safeGet<string[]>(KEYS.trustedDomains, []),
@@ -106,7 +103,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           safeGet<number>("hwb_ai_hidden_count_v1", 0),
         ]);
 
-        setSettings({ ...DEFAULT_SETTINGS, ...s });
+        // Only the keys this build reads survive the upgrade. Settings written
+        // by an older version also carried strictMode / openInNewTab, toggles
+        // that never had a consumer; normalizeSettings drops them, and the
+        // cleaned object is written back so they stop existing on disk too.
+        const storedSettings = normalizeSettings(s);
+        setSettings(storedSettings);
+        if (obsoleteSettingKeys(s).length > 0) {
+          await safeSet(KEYS.settings, storedSettings);
+        }
         setReports(Array.isArray(r) ? r : []);
         setBlockedDomains(Array.isArray(bd) ? bd : []);
         setTrustedDomains(Array.isArray(td) ? td : []);
@@ -265,7 +270,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!data || typeof data !== "object") return false;
 
       if (data.settings && typeof data.settings === "object") {
-        const imported = { ...DEFAULT_SETTINGS, ...data.settings };
+        // Backups from older versions may still contain the two removed
+        // toggles; normalizeSettings ignores them.
+        const imported = normalizeSettings(data.settings);
         setSettings(imported);
         safeSet(KEYS.settings, imported);
       }

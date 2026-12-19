@@ -18,7 +18,7 @@ import { useColors } from "@/hooks/useColors";
 
 const MENU: Array<{ label: string; desc: string; icon: any; href: string }> = [
   { label: "Safety & Privacy", desc: "App lock, popup blocker, permissions", icon: "shield", href: "/safety" },
-  { label: "Settings", desc: "Engine, strict mode, theme", icon: "settings", href: "/settings" },
+  { label: "Settings", desc: "Search engine, theme, analytics", icon: "settings", href: "/settings" },
   { label: "HWB Link", desc: "Pair with your PC securely", icon: "smartphone", href: "/human-bridge" },
   { label: "Export / Import Data", desc: "Backup or restore all your data", icon: "download", href: "/data-export" },
   { label: "About & Manifesto", desc: "Why the human web matters", icon: "info", href: "/about" },
@@ -37,7 +37,7 @@ const POWER_MENU: Array<{ label: string; desc: string; icon: any; href: string }
   { label: "NexusShield Firewall", desc: "Block ads, trackers & malicious content", icon: "shield", href: "/firewall" },
   { label: "Link Scanner", desc: "Analyze URLs for threats before visiting", icon: "search", href: "/scanner" },
   { label: "Burner Profiles", desc: "One-click temporary identity sessions", icon: "user-x", href: "/profiles" },
-  { label: "Session Capsules", desc: "Save & restore complete browsing sessions", icon: "layers", href: "/sessions" },
+  { label: "Session Capsules", desc: "Save a page to come back to later", icon: "layers", href: "/sessions" },
   { label: "Extensions", desc: "Custom scripts, cookie erasers & more", icon: "code", href: "/extensions" },
   { label: "Smart Clipboard", desc: "Clipboard history with source tracking", icon: "clipboard", href: "/clipboard" },
 ];
