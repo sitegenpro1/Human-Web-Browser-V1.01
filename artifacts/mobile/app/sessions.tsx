@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useHistory } from "@/context/HistoryContext";
 import { type SessionCapsule, useSessions } from "@/context/SessionContext";
 import { useColors } from "@/hooks/useColors";
 
@@ -23,6 +24,7 @@ export default function SessionsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { setPendingNavUrl } = useHistory();
   const sessions = useSessions();
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -47,8 +49,11 @@ export default function SessionsScreen() {
   }
 
   function handleOpen(capsule: SessionCapsule) {
+    // Hand the URL to the browser the same way the History screen does, then
+    // return. router.setParams() only set a param on this route, which no screen
+    // reads, so "Open" used to close the sheet and do nothing.
+    setPendingNavUrl(capsule.url);
     router.back();
-    router.setParams({ openUrl: capsule.url });
   }
 
   async function handleShare(capsule: SessionCapsule) {

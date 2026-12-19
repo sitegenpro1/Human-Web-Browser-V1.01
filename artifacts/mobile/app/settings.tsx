@@ -142,7 +142,7 @@ export default function SettingsScreen() {
         <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <ToggleRow
             label="Usage analytics"
-            desc="Anonymous feature counts. Off unless you allow it."
+            desc={policyDescription(policy)}
             value={analyticsEnabled}
             onChange={(v) => { decide(v ? "granted" : "denied"); Haptics.selectionAsync(); }}
             accentColor={colors.primary}

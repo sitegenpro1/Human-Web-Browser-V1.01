@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useBookmarks } from "@/context/BookmarksContext";
+import { useHistory } from "@/context/HistoryContext";
 import { useColors } from "@/hooks/useColors";
 
 function formatDate(iso: string): string {
@@ -28,6 +29,7 @@ export default function BookmarksScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { bookmarks, removeBookmark } = useBookmarks();
+  const { setPendingNavUrl } = useHistory();
 
   const [search, setSearch] = useState("");
 
@@ -102,8 +104,11 @@ export default function BookmarksScreen() {
                   <Pressable
                     style={styles.rowText}
                     onPress={() => {
+                      // Hand the URL to the browser the way the History screen
+                      // does. The previous version only closed this screen, so
+                      // tapping a bookmark did nothing at all.
+                      setPendingNavUrl(bookmark.url);
                       router.back();
-                      // Pass URL via a global event or just let user navigate from browser
                     }}
                   >
                     <Text style={[styles.rowTitle, { color: colors.foreground }]} numberOfLines={1}>

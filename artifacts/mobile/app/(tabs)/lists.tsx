@@ -1,7 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/context/AppContext";
@@ -11,6 +12,7 @@ import { normalizeDomain } from "@/lib/normalizeDomain";
 export default function ListsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const {
     blockedDomains, trustedDomains,
     addBlockedDomain, removeBlockedDomain,
@@ -53,7 +55,9 @@ export default function ListsScreen() {
       a.href = url; a.download = "hwb-export.json"; a.click();
       URL.revokeObjectURL(url);
     } else {
-      Alert.alert("Export", "Export is available in the web version.");
+      // Android used to dead-end here with "available in the web version".
+      // The app already ships a native export screen, so send the user there.
+      router.push("/data-export");
     }
   }
 
@@ -76,7 +80,8 @@ export default function ListsScreen() {
       };
       input.click();
     } else {
-      Alert.alert("Import", "Import is available in the web version.");
+      // Same dead end as Export: route to the native export/import screen.
+      router.push("/data-export");
     }
   }
 
