@@ -99,6 +99,54 @@ check("all enum sets are internally consistent", () => {
   }
 });
 
+// --- events Build 5 dropped at the native boundary -------------------------
+
+check("feature_used is allowed and carries only the feature enum", () => {
+  assert.deepEqual(sanitizeEvent("feature_used", { feature: "tabs" }), {
+    name: "feature_used",
+    params: { feature: "tabs" },
+  });
+  for (const feature of ENUMS.feature) {
+    assert.deepEqual(
+      sanitizeEvent("feature_used", { feature }).params,
+      { feature },
+      `feature=${feature}`
+    );
+  }
+  // Free text, screen titles or route params are never part of this event.
+  assert.deepEqual(sanitizeEvent("feature_used", { feature: "Tabs screen" }).params, {});
+  assert.deepEqual(sanitizeEvent("feature_used", { feature: "tabs", route: "/tabs" }).params, {
+    feature: "tabs",
+  });
+});
+
+check("error_shown is allowed and carries only area and kind", () => {
+  assert.deepEqual(sanitizeEvent("error_shown", { area: "browser", kind: "network" }), {
+    name: "error_shown",
+    params: { area: "browser", kind: "network" },
+  });
+  for (const area of ENUMS.area) {
+    assert.deepEqual(sanitizeEvent("error_shown", { area }).params, { area }, `area=${area}`);
+  }
+  for (const kind of ENUMS.kind) {
+    assert.deepEqual(sanitizeEvent("error_shown", { kind }).params, { kind }, `kind=${kind}`);
+  }
+});
+
+check("error_shown never carries a message, stack or URL", () => {
+  const clean = sanitizeEvent("error_shown", {
+    area: "browser",
+    kind: "network",
+    message: "net::ERR_NAME_NOT_RESOLVED",
+    stack: "at foo (index.android.bundle:1:2)",
+    url: "https://example.com/x",
+  });
+  assert.deepEqual(clean, {
+    name: "error_shown",
+    params: { area: "browser", kind: "network" },
+  });
+});
+
 // --- derived values --------------------------------------------------------
 
 check("size buckets", () => {

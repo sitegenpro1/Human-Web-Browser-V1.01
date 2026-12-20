@@ -88,7 +88,12 @@ workflows:
           cd "$EXPO_PROJECT_DIR"
           node components/bridge/__tests__/engine.test.mjs
           node components/bridge/__tests__/transfer.test.mjs
-          node --experimental-strip-types lib/__tests__/analyticsPolicy.test.mjs
+          # Every lib suite: analytics policy, the JS<->Kotlin allowlist sync,
+          # consent policy, navigation rules and the settings schema.
+          for t in lib/__tests__/*.test.mjs; do
+            echo "--- $t"
+            node --experimental-strip-types "$t"
+          done
 
       - name: Assert release secrets
         script: *assert_secrets
@@ -99,6 +104,15 @@ workflows:
           cd "$EXPO_PROJECT_DIR"
           npx expo prebuild --platform android --clean --no-install
           test -f android/app/google-services.json || { echo "google-services.json was not copied"; exit 1; }
+
+      - name: Kotlin unit tests (analytics allowlist)
+        script: |
+          set -e
+          cd "$EXPO_PROJECT_DIR/android"
+          chmod +x gradlew
+          # JVM-only tests: no device, no emulator. They pin the native allowlist
+          # for feature_used and error_shown, which Build 5 silently dropped.
+          ./gradlew :hwb-analytics:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Set OTA update channel
         script: |
@@ -192,6 +206,21 @@ workflows:
           echo "Signing identity verified: $NORM_CERT"
 
           mkdir -p build
+          # Runtime version and OTA channel as baked into this build. Read from the
+          # generated sources that produced the APK, and cross-checked against the
+          # APK's own string pool when the toolchain can read it.
+          RUNTIME_EXPECTED="1.0.0($VERSION_CODE)"
+          RUNTIME=$( ("$AAPT2" dump strings "$APK" 2>/dev/null || true) | grep -m1 -oE '1\.0\.0\([0-9]+\)' || true)
+          CHANNEL=$(sed -n 's/.*expo-channel-name&quot;:&quot;\([a-z]*\)&quot;.*/\1/p' \
+            android/app/src/main/AndroidManifest.xml | head -1)
+          if [ -n "$RUNTIME" ] && [ "$RUNTIME" != "$RUNTIME_EXPECTED" ]; then
+            echo "Runtime version mismatch in APK: $RUNTIME != $RUNTIME_EXPECTED"
+            exit 1
+          fi
+          if [ "$CHANNEL" != "production" ]; then
+            echo "OTA channel is not production: '$CHANNEL'"
+            exit 1
+          fi
           {
             echo "commit=$(git rev-parse HEAD)"
             echo "branch=$(git rev-parse --abbrev-ref HEAD)"
@@ -199,6 +228,8 @@ workflows:
             echo "package=$PKG"
             echo "versionName=$VERSION_NAME"
             echo "versionCode=$VERSION_CODE"
+            echo "runtime_version=${RUNTIME:-unread} (expected $RUNTIME_EXPECTED)"
+            echo "ota_channel=$CHANNEL"
             echo "cert_sha256=$CERT_SHA"
             echo "apk_sha256=$APK_SHA"
             echo "apk_bytes=$APK_SIZE"
