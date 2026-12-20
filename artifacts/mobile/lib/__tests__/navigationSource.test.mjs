@@ -3,12 +3,16 @@
  *
  * Run: node --experimental-strip-types lib/__tests__/navigationSource.test.mjs
  *
- * These pin the two rules that fixed Google pagination. They prove the decision
- * table, not the device behaviour.
+ * These pin the two rules that fixed Google pagination, plus the Brave
+ * AI-summary rule. They prove the decision table, not the device behaviour.
  */
 import assert from "node:assert/strict";
 
-import { isBenignNavigationAbort, shouldApplySource } from "../navigationSource.ts";
+import {
+  isBenignNavigationAbort,
+  shouldApplySource,
+  withBraveSummaryOff,
+} from "../navigationSource.ts";
 
 let passed = 0;
 const failures = [];
@@ -87,6 +91,64 @@ check("genuine failures are not benign", () => {
 
 check("a missing code does not make an abort look benign", () => {
   assert.equal(isBenignNavigationAbort({ description: "Failed to load page" }), false);
+});
+
+// --- Brave AI-summary suppression ------------------------------------------
+
+check("a Brave SERP without summary=0 gets the parameter appended", () => {
+  // This is the URL Brave's own "Next page" link produces.
+  const next = "https://search.brave.com/search?q=weather&offset=1&spellcheck=0";
+  assert.equal(
+    withBraveSummaryOff(next),
+    "https://search.brave.com/search?q=weather&offset=1&spellcheck=0&summary=0"
+  );
+});
+
+check("a Brave SERP that already disables the summary is left alone", () => {
+  const appUrl = "https://search.brave.com/search?q=weather&summary=0&source=web";
+  assert.equal(withBraveSummaryOff(appUrl), null);
+  assert.equal(
+    withBraveSummaryOff("https://search.brave.com/search?q=x&summary=0"),
+    null,
+    "summary=0 as the last parameter must also count"
+  );
+});
+
+check("an explicit summary=1 is flipped rather than duplicated", () => {
+  assert.equal(
+    withBraveSummaryOff("https://search.brave.com/search?q=x&summary=1"),
+    "https://search.brave.com/search?q=x&summary=0"
+  );
+});
+
+check("summary=0 is not confused with a longer value", () => {
+  assert.equal(
+    withBraveSummaryOff("https://search.brave.com/search?q=x&summary=0&offset=2"),
+    null
+  );
+  assert.equal(
+    withBraveSummaryOff("https://search.brave.com/search?q=x&summary=01"),
+    "https://search.brave.com/search?q=x&summary=0"
+  );
+});
+
+check("Brave's Ask tab keeps its own parameters", () => {
+  assert.equal(
+    withBraveSummaryOff("https://search.brave.com/search?q=x&source=ask"),
+    "https://search.brave.com/search?q=x&source=ask&summary=0"
+  );
+});
+
+check("other hosts are never rewritten", () => {
+  const others = [
+    "https://www.google.com/search?q=x&udm=14",
+    "https://html.duckduckgo.com/html/?q=x",
+    "https://search.brave.com/news?q=x",
+    "https://example.com/search?q=x",
+  ];
+  for (const url of others) {
+    assert.equal(withBraveSummaryOff(url), null, `should be untouched: ${url}`);
+  }
 });
 
 if (failures.length) {

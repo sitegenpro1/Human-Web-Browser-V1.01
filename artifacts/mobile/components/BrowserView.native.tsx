@@ -3,7 +3,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import WebView, { WebViewNavigation } from "react-native-webview";
 
-import { isBenignNavigationAbort, shouldApplySource } from "@/lib/navigationSource";
+import { isBenignNavigationAbort, shouldApplySource, withBraveSummaryOff } from "@/lib/navigationSource";
 
 export type BrowserViewHandle = {
   goBack: () => void;
@@ -979,7 +979,9 @@ function isGoogleSearch(url: string): boolean {
 }
 
 function isDDGSearch(url: string): boolean {
-  return /^https?:\/\/(?:noai\.|www\.)?duckduckgo\.com\/\?/i.test(url);
+  // html.duckduckgo.com/html/?q=… is the server-rendered SERP buildSearchUrl
+  // produces now; the SPA forms are kept so existing history still matches.
+  return /^https?:\/\/(?:noai\.|html\.|www\.)?duckduckgo\.com\/(?:html\/)?\?/i.test(url);
 }
 
 function isBraveSearch(url: string): boolean {
@@ -1514,7 +1516,19 @@ function handleNavChange(state: WebViewNavigation) {
       }
     }
 
-    
+    if (isBraveSearch(reqUrl)) {
+      // Brave only stays AI-free while summary=0 is on the URL; its own in-SERP
+      // links drop it (see withBraveSummaryOff). Corrected the same way udm=50
+      // is corrected on Google, and only when there is something to load the
+      // corrected URL into — otherwise the navigation is left alone rather than
+      // blocked.
+      const braveUrl = withBraveSummaryOff(reqUrl);
+      if (braveUrl && onNavigationRequest) {
+        onNavigationRequest(braveUrl);
+        return false;
+      }
+    }
+
     return true;
   }
 

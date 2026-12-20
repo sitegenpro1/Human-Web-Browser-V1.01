@@ -29,9 +29,17 @@ export function buildSearchUrl(input: string, engine: SearchEngine): string | nu
       // udm=14 = Web mode (no AI Overview, no featured snippets)
       return `https://www.google.com/search?q=${encoded}&udm=14`;
     case "duckduckgo":
-      // noai.duckduckgo.com — official DDG subdomain that disables AI answers
-      // kae=-1 disables AI answers as fallback, k1=-1 disables ads, kp=-1 turns off safe search filter
-      return `https://noai.duckduckgo.com/?q=${encoded}&kae=-1&k1=-1`;
+      // html.duckduckgo.com — DuckDuckGo's server-rendered endpoint. The SERP
+      // arrives complete in the HTML: no AI answers, no chat entry point, no
+      // JavaScript required.
+      //
+      // The previous URL (noai.duckduckgo.com/?q=…&kae=-1&k1=-1) returned an
+      // empty SPA shell — zero server-rendered results, ~2.1 MB of module
+      // scripts — and in the Android WebView the document never left
+      // readyState "loading" and never created <body>, so the tab stayed
+      // blank. The server-rendered endpoint renders the same results without
+      // waiting on that bundle.
+      return `https://html.duckduckgo.com/html/?q=${encoded}`;
     case "brave":
       // summary=0 disables Brave AI Summary, source=web forces organic web results
       return `https://search.brave.com/search?q=${encoded}&summary=0&source=web`;
@@ -50,9 +58,13 @@ export function isGoogleWebModeUrl(url: string): boolean {
 
 /**
  * Returns true if this URL is a DuckDuckGo search result page.
+ *
+ * Covers both the server-rendered endpoint (`html.duckduckgo.com/html/?q=`,
+ * what `buildSearchUrl` now produces) and the older SPA URLs (`/?q=`,
+ * `noai.duckduckgo.com/?q=`) that history and external links still contain.
  */
 export function isDuckDuckGoSearch(url: string): boolean {
-  return /^https?:\/\/(?:noai\.|www\.)?duckduckgo\.com\/\?/i.test(url);
+  return /^https?:\/\/(?:noai\.|html\.|www\.)?duckduckgo\.com\/(?:html\/)?\?/i.test(url);
 }
 
 /**

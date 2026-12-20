@@ -43,3 +43,27 @@ export function isBenignNavigationAbort(input: {
   if (code === -3) return true;
   return /ERR_ABORTED/i.test(String(input.description ?? ""));
 }
+
+/**
+ * Returns the URL to load when a Brave Search navigation is missing the
+ * `summary=0` parameter, or null when the URL needs no change.
+ *
+ * Brave suppresses its AI answer block only when `summary=0` is on the URL.
+ * The block is inline text that BRAVE_AI_HIDE_SELECTORS matches zero elements
+ * of, so the injected CSS is not what removes it — the parameter is. Brave's
+ * own in-SERP links drop the parameter ("Next page" is
+ * /search?q=…&offset=1&spellcheck=0), so the answer block came back on every
+ * page after the first. Same shape as the udm=50 → udm=14 correction on
+ * Google: fixed on the URL, never on the page's DOM.
+ */
+export function withBraveSummaryOff(url: string): string | null {
+  if (!/^https?:\/\/search\.brave\.com\/search/i.test(url)) return null;
+  if (/[?&]summary=0(?:&|$)/.test(url)) return null;
+  if (/[?&]summary=/.test(url)) {
+    return url.replace(
+      /([?&]summary=)[^&]*/g,
+      (_match: string, prefix: string) => prefix + "0"
+    );
+  }
+  return url + (url.includes("?") ? "&" : "?") + "summary=0";
+}
