@@ -1,13 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
   <application>
     <!--
-      Analytics stays off until the user opts in. Firebase reads this flag when
-      it initialises, so no events are collected or uploaded on first launch.
-      The JS layer enables collection only after an explicit Allow.
+      Firebase reads this flag when it initialises the SDK. It is `true` so the
+      SDK is able to record its automatic events, `first_open` included, at the
+      moment the very first session is created.
+
+      This is NOT "collect from everyone before consent":
+        - AnalyticsStartupProvider runs first (android:initOrder below), resolves
+          the same policy the JS layer uses and calls
+          setAnalyticsCollectionEnabled(false) for a consent region, an unknown
+          region, or a user who opted out, BEFORE Firebase creates that session.
+        - The SDK then starts disabled for those users: no first_open, no
+          session_start, nothing queued.
+        - A user who opts in later is enabled by the JS layer, which also
+          persists the decision for the next launch.
+      The previous value, false, made first_open impossible to record: the SDK
+      was already disabled when the first session was created, and first_open is
+      a reserved event an app cannot log itself.
     -->
     <meta-data
       android:name="firebase_analytics_collection_enabled"
-      android:value="false" />
+      android:value="true" />
+
+    <!--
+      Applies the consent policy before Firebase's own provider initialises the
+      SDK. initOrder is INT_MAX so this provider is instantiated first; Firebase
+      uses the default 0. The authority is unused for data access.
+    -->
+    <provider
+      android:name="expo.modules.hwbanalytics.AnalyticsStartupProvider"
+      android:authorities="${applicationId}.hwb.analytics.startup"
+      android:exported="false"
+      android:initOrder="2147483647" />
 
     <!-- Belt and braces: even if a permission slipped in, the SDK must not read
          the advertising ID. This app has no ads and no ad personalisation. -->

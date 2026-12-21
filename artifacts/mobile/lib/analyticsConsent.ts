@@ -92,6 +92,37 @@ export type AnalyticsPolicyState = {
 };
 
 /**
+ * ISO-3166 alpha-2 codes the policy will act on. Anything outside this set (a
+ * placeholder like "ZZ", a region we do not know) is treated as UNKNOWN and
+ * requires consent. "Two letters" is not the same as "a real region".
+ *
+ * Mirrors KNOWN_REGIONS in StartupPolicy.kt; lib/__tests__/startupPolicy.test.mjs
+ * fails if the two lists diverge.
+ */
+export const KNOWN_REGIONS: ReadonlySet<string> = new Set([
+  "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU",
+  "AW", "AX", "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL",
+  "BM", "BN", "BO", "BQ", "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC",
+  "CD", "CF", "CG", "CH", "CI", "CK", "CL", "CM", "CN", "CO", "CR", "CU", "CV",
+  "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM", "DO", "DZ", "EC", "EE", "EG",
+  "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR", "GA", "GB", "GD",
+  "GE", "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS", "GT",
+  "GU", "GW", "GY", "HK", "HM", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM",
+  "IN", "IO", "IQ", "IR", "IS", "IT", "JE", "JM", "JO", "JP", "KE", "KG", "KH",
+  "KI", "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK",
+  "LR", "LS", "LT", "LU", "LV", "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH",
+  "MK", "ML", "MM", "MN", "MO", "MP", "MQ", "MR", "MS", "MT", "MU", "MV", "MW",
+  "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI", "NL", "NO", "NP", "NR",
+  "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM", "PN", "PR",
+  "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU", "RW", "SA", "SB", "SC",
+  "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS",
+  "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL",
+  "TM", "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UA", "UG", "UK", "UM", "US",
+  "UY", "UZ", "VA", "VC", "VE", "VG", "VI", "VN", "VU", "WF", "WS", "XK", "YE",
+  "YT", "ZA", "ZM", "ZW",
+]);
+
+/**
  * Resolves the effective policy.
  *
  * An explicit user decision always wins. Otherwise the region decides, and an
@@ -111,6 +142,11 @@ export function resolvePolicy(
     return { enabled: false, requiresOptIn: true, reason: "unknown_region", region };
   }
   const key = region.toUpperCase();
+  // Unknown is never "probably fine": a region we do not recognise requires
+  // consent, exactly like a missing one.
+  if (!KNOWN_REGIONS.has(key)) {
+    return { enabled: false, requiresOptIn: true, reason: "unknown_region", region: key };
+  }
   if (OPT_IN_REGIONS.has(key)) {
     return { enabled: false, requiresOptIn: true, reason: "opt_in_region", region: key };
   }

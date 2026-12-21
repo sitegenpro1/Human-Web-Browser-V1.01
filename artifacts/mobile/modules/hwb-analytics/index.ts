@@ -14,6 +14,12 @@ export type AnalyticsParams = Record<string, string | number | boolean>;
 
 declare class HwbAnalyticsNative extends NativeModule {
   isAvailable(): boolean;
+  /**
+   * Persists the decision ("granted" | "denied" | null) and resolved region for
+   * the next process start, where StartupPolicy applies it before Firebase
+   * initialises. Without this, first_open would be resolved too late.
+   */
+  recordDecision(decision: string | null, region: string | null): boolean;
   setEnabled(enabled: boolean): boolean;
   logEvent(name: string, params: AnalyticsParams): boolean;
 }

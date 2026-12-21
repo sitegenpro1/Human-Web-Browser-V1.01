@@ -174,4 +174,16 @@ class AnalyticsPolicyTest {
       assertTrue("$name lost its parameters", result!!.params.isNotEmpty() || params.isEmpty())
     }
   }
+
+  // --- reserved events ------------------------------------------------------
+
+  @Test
+  fun `first_open cannot be faked with a custom event`() {
+    // first_open is reserved and only Firebase itself may record it, in the
+    // first session, when collection is enabled at that moment. The allowlist
+    // must reject it so no code path can fabricate it.
+    for (name in listOf("first_open", "first_visit", "session_start", "app_exception")) {
+      assertNull("$name is reserved and must be rejected", AnalyticsPolicy.sanitize(name, mapOf()))
+    }
+  }
 }

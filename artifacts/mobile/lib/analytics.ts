@@ -20,11 +20,14 @@ import { safeGet, safeSet } from "./safeStorage";
  *   - "denied"  -> OFF, permanently, until the user turns it back on
  *   - "granted" -> ON
  *
- * The native SDK ships with collection disabled (firebase_analytics_collection_enabled
- * = false in the module manifest) and is switched on here, per policy. That order
- * is deliberate: a user in a consent-required region is never collected from
- * before the policy has been evaluated, even for the few hundred milliseconds
- * between process start and this module running.
+ * The native SDK ships with collection enabled (firebase_analytics_collection_enabled
+ * = true in the module manifest) so Firebase can record its automatic events,
+ * `first_open` included, in the very first session. That is only safe because
+ * AnalyticsStartupProvider (modules/hwb-analytics) runs before Firebase's own
+ * provider and disables collection for a consent region, an unknown region, or a
+ * user who opted out — so those users' first session starts disabled and nothing
+ * is recorded. This module then keeps the live SDK in step with the policy and
+ * persists the decision and region for the next process start.
  *
  * What is never sent: URLs, search terms, AI prompts or responses, page content,
  * messages, file names, file paths, IP addresses, credentials, or anything typed
@@ -79,6 +82,22 @@ export function shouldShowNotice(): boolean {
   return ready && state.requiresOptIn && decision === null && !noticeDismissed;
 }
 
+/**
+ * Persists the decision and region for the native startup provider, which reads
+ * them before Firebase's first session (see modules/hwb-analytics StartupPolicy).
+ * Guarded: runtime 1.0.0(6) has no such method and must keep working.
+ */
+function recordNativePolicy(decisionValue: ConsentDecision | null, region: string | null): void {
+  try {
+    const mod = native as unknown as {
+      recordDecision?: (d: string | null, r: string | null) => boolean;
+    } | null;
+    mod?.recordDecision?.(decisionValue, region);
+  } catch {
+    /* analytics is optional; it must never affect app behaviour */
+  }
+}
+
 /** Applies a decision to the native SDK. Never throws. */
 function applyToSdk(enabled: boolean): void {
   try {
@@ -102,10 +121,25 @@ export async function initAnalytics(): Promise<AnalyticsPolicyState> {
   const { region } = readRegion();
   state = resolvePolicy(decision, region);
 
-  // Only enable at startup. Never call setEnabled(false) here: the native side
-  // purges queued data on disable, and the SDK is already off by default via the
-  // module manifest, so a repeated disable would just churn the app instance id.
-  if (state.enabled) applyToSdk(true);
+  // Keep the native store in step for the next process start. This is what lets
+  // the startup provider resolve first_open correctly, and what bridges a
+  // decision made on an older build (stored in AsyncStorage only) into it.
+  recordNativePolicy(decision, region);
+
+  // setAnalyticsCollectionEnabled persists across launches, so the startup
+  // provider has already applied this policy to the live SDK. Only an explicit
+  // user decision is pushed here, and only in the direction that is safe to
+  // repeat:
+  //   - granted -> enable (idempotent; never purges queued data)
+  //   - denied  -> disable, which is the user's instruction to discard queued
+  //                data, so repeating it on every launch is harmless
+  // A region-based "off" is never re-pushed: it would purge queued data and
+  // churn the app instance id on every single launch for no benefit.
+  if (decision === "denied") {
+    applyToSdk(false);
+  } else if (state.enabled) {
+    applyToSdk(true);
+  }
   ready = true;
   initialized = true;
   return state;
@@ -116,6 +150,7 @@ export async function setDecision(next: ConsentDecision): Promise<AnalyticsPolic
   decision = next;
   await safeSet(CONSENT_KEY, next);
   state = resolvePolicy(next, state.region);
+  recordNativePolicy(next, state.region);
   applyToSdk(state.enabled);
   ready = true;
   initialized = true;

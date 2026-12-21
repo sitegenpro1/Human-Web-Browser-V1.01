@@ -9,12 +9,20 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * Minimal Firebase Analytics bridge.
  *
- * Collection starts disabled (see this module's AndroidManifest meta-data) so
- * that nothing is ever collected before the JavaScript layer has resolved the
- * consent policy. The JS layer then calls setEnabled(true) where the policy
- * allows collection, or leaves it off where prior consent is required.
- * Every failure path is swallowed: analytics is never allowed to crash
- * or block the app, and a missing google-services.json simply means the SDK is
+ * The consent policy is applied twice, on purpose:
+ *
+ *   1. AnalyticsStartupProvider -> StartupPolicy.apply(), before Firebase
+ *      initialises, so the very first session is created in the correct state
+ *      and `first_open` is either recorded (policy allows) or never created
+ *      (consent region / unknown region / opted out).
+ *
+ *   2. This module -> recordDecision() + setEnabled(), for decisions the user
+ *      makes at runtime. recordDecision() persists the decision and region where
+ *      the startup provider reads them on the next launch; setEnabled() applies
+ *      it to the live SDK immediately.
+ *
+ * Every failure path is swallowed: analytics is never allowed to crash or block
+ * the app, and a missing google-services.json simply means the SDK is
  * unavailable.
  */
 class HwbAnalyticsModule : Module() {
@@ -28,11 +36,46 @@ class HwbAnalyticsModule : Module() {
     }
   }
 
+  private fun prefs(): android.content.SharedPreferences? {
+    return try {
+      val context: Context = appContext.reactContext ?: return null
+      context.getSharedPreferences(StartupPolicy.PREFS_NAME, Context.MODE_PRIVATE)
+    } catch (e: Throwable) {
+      null
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("HwbAnalytics")
 
     Function("isAvailable") {
       analytics() != null
+    }
+
+    /**
+     * Persists the user's explicit decision and the resolved region so the
+     * startup provider can honour them before Firebase's next first session.
+     * `null` clears both (no decision).
+     */
+    Function("recordDecision") { decision: String?, region: String? ->
+      val store = prefs() ?: return@Function false
+      try {
+        store.edit().apply {
+          if (decision == "granted" || decision == "denied") {
+            putString(StartupPolicy.KEY_DECISION, decision)
+          } else {
+            remove(StartupPolicy.KEY_DECISION)
+          }
+          if (region != null && region.length == 2) {
+            putString(StartupPolicy.KEY_REGION, region.uppercase())
+          } else {
+            remove(StartupPolicy.KEY_REGION)
+          }
+        }.apply()
+        true
+      } catch (e: Throwable) {
+        false
+      }
     }
 
     Function("setEnabled") { enabled: Boolean ->
