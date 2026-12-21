@@ -45,7 +45,7 @@ check("explicit grant always wins, even in a consent region", () => {
 });
 
 check("no decision outside the consent regions is on by default", () => {
-  for (const region of ["US", "CA", "AU", "JP", "BR", "IN", "ZA", "SG", "MX"]) {
+  for (const region of ["US", "CA", "AU", "JP", "BR", "IN", "ZA", "SG", "MX", "PK", "BD", "AE", "SA", "NG", "KE", "ID", "MY", "PH", "TR", "EG"]) {
     const state = resolvePolicy(null, region);
     assert.equal(state.enabled, true, region);
     assert.equal(state.requiresOptIn, false, region);

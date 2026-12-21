@@ -47,6 +47,12 @@ type Props = {
     grant: () => void;
     deny: () => void;
   }) => void;
+  /**
+   * A page asked for its location. The app answers with
+   * BrowserViewHandle.injectScript(`window.__hwbGeoAnswer(id, allowed)`).
+   * Nothing is granted until the user answers.
+   */
+  onGeolocationRequest?: (req: { id: string; origin: string }) => void;
   popupBlockEnabled?: boolean;
   customUserAgent?: string;
   firewallCheck?: (url: string) => boolean;
@@ -1028,6 +1034,74 @@ function isSensitivePage(url: string): boolean {
 //     avoids unhandled rejections in pages that probe for it
 // The real data on disk is never touched: leaving private mode restores normal
 // behaviour on the next WebView mount, and nothing has to be re-downloaded.
+/**
+ * Website geolocation gate.
+ *
+ * react-native-webview answers a page's location request by itself: if the app
+ * holds ACCESS_FINE_LOCATION, RNCWebChromeClient calls back with `true`
+ * immediately (a silent grant); if it does not, the OS dialog is raised from
+ * inside the WebView with no explanation of who is asking. Neither is a
+ * decision the user made for this site.
+ *
+ * This script replaces the two navigator.geolocation entry points with a
+ * request the app answers:
+ *   - nothing is granted silently;
+ *   - the app shows "example.com wants your location" with Deny / Allow;
+ *   - Deny answers the page with PERMISSION_DENIED (code 1), which pages handle
+ *     normally, so browsing is never blocked.
+ *
+ * BrowserViewHandle.injectScript("window.__hwbGeoAnswer(id, allowed)") is the
+ * reply. Until it arrives the call stays pending, exactly as a real browser's
+ * prompt would.
+ */
+const GEOLOCATION_GATE_SCRIPT = `(function(){
+  try {
+    var g = navigator.geolocation;
+    if (!g || typeof g.getCurrentPosition !== 'function') return;
+    if (window.__hwbGeoGate) return;
+    window.__hwbGeoGate = true;
+
+    var origGet = g.getCurrentPosition.bind(g);
+    var origWatch = g.watchPosition.bind(g);
+    var pending = {};
+    var seq = 0;
+
+    function ask(kind, ok, err, opts) {
+      var id = 'g' + (++seq);
+      pending[id] = { kind: kind, ok: ok, err: err, opts: opts };
+      try {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: 'geolocation',
+          id: id,
+          origin: String(location.origin || location.host || '')
+        }));
+      } catch (e) {
+        delete pending[id];
+        if (err) err({ code: 1, message: 'Permission denied' });
+      }
+    }
+
+    g.getCurrentPosition = function (ok, err, opts) { ask('one', ok, err, opts); };
+    g.watchPosition = function (ok, err, opts) { ask('watch', ok, err, opts); return seq; };
+
+    window.__hwbGeoAnswer = function (id, allowed) {
+      var p = pending[id];
+      if (!p) return;
+      delete pending[id];
+      if (!allowed) {
+        if (p.err) { try { p.err({ code: 1, message: 'User denied geolocation' }); } catch (e) {} }
+        return;
+      }
+      try {
+        if (p.kind === 'one') origGet(p.ok, p.err, p.opts);
+        else origWatch(p.ok, p.err, p.opts);
+      } catch (e) {
+        if (p.err) { try { p.err({ code: 2, message: 'Position unavailable' }); } catch (e2) {} }
+      }
+    };
+  } catch (e) {}
+})();`;
+
 const PRIVATE_SESSION_SCRIPT = `
 (function() {
   'use strict';
@@ -1278,6 +1352,7 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
     onDownloadRequest,
     onContextRequest,
     onPermissionRequest,
+    onGeolocationRequest,
     popupBlockEnabled,
     customUserAgent,
     firewallCheck,
@@ -1482,7 +1557,11 @@ function handleNavChange(state: WebViewNavigation) {
       if (__DEV__ && ["download", "popup_blocked", "context"].includes(data.type)) {
         console.log(`[WEBVIEW-MSG] type: ${data.type} url: ${String(data.url ?? "")}`);
       }
-      if (data.type === "ai_hide") {
+      if (data.type === "geolocation") {
+        // The page asked for its location (see GEOLOCATION_GATE_SCRIPT). The
+        // app asks the user; nothing is granted here.
+        onGeolocationRequest?.({ id: String(data.id ?? ""), origin: String(data.origin ?? "") });
+      } else if (data.type === "ai_hide") {
         onAiHideResult?.(Boolean(data.ok));
       } else if (data.type === "title" && data.title) {
         onTitleChange?.(String(data.title));
@@ -1620,7 +1699,10 @@ function handleNavChange(state: WebViewNavigation) {
           // before the page's own scripts touch storage. It is NOT part of the
           // frozen AI region.
           (isPrivate ? PRIVATE_SESSION_SCRIPT : "") +
-          (isGoogleSearch(url) && !isSensitivePage(url) ? GOOGLE_AI_HIDE_SCRIPT : "")
+          (isGoogleSearch(url) && !isSensitivePage(url) ? GOOGLE_AI_HIDE_SCRIPT : "") +
+          // Last, and always: a page must never reach the raw geolocation API
+          // before the gate that asks the user.
+          GEOLOCATION_GATE_SCRIPT
         }
         onNavigationStateChange={handleNavChange}
         onLoadStart={onLoadStart}

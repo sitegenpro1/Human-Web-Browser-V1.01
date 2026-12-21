@@ -134,40 +134,72 @@ const WMO_LABEL: Record<number, string> = {
   95: "Thunderstorm", 96: "Thunderstorm", 99: "Hail Storm",
 };
 
+/**
+ * Local weather, strictly opt-in.
+ *
+ * This widget used to call requestForegroundPermissionsAsync() in a mount
+ * effect, so opening the browser raised the OS location dialog on every launch
+ * until it was answered. A browser has no reason to ask for GPS to start: the
+ * request now happens only when the user taps Weather, and a denial leaves the
+ * browser completely usable with no prompt ever reappearing on its own.
+ *
+ * The forecast is requested at two decimal places (~1 km), not the four the
+ * widget used before, so no precise position leaves the device even then.
+ */
+type WeatherState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; temp: number; code: number; wind: number }
+  | { status: "denied" };
+
 function WeatherWidget({ colors }: { colors: ColorsType }) {
-  const [weather, setWeather] = useState<{ temp: number; code: number; wind: number } | null>(null);
-  const [permDenied, setPermDenied] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<WeatherState>({ status: "idle" });
 
-  useEffect(() => {
-    let cancelled = false;
-    async function fetchWeather() {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted") { setPermDenied(true); setLoading(false); return; }
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
-        const { latitude, longitude } = loc.coords;
-        const res = await fetch(
-          `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(4)}&longitude=${longitude.toFixed(4)}&current_weather=true`
-        );
-        const json = await res.json();
-        if (!cancelled && json?.current_weather) {
-          setWeather({
-            temp: Math.round(json.current_weather.temperature),
-            code: json.current_weather.weathercode,
-            wind: Math.round(json.current_weather.windspeed),
-          });
-        }
-      } catch {}
-      if (!cancelled) setLoading(false);
+  async function loadWeather() {
+    if (state.status === "loading") return;
+    setState({ status: "loading" });
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted") { setState({ status: "denied" }); return; }
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+      const { latitude, longitude } = loc.coords;
+      const res = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(2)}&longitude=${longitude.toFixed(2)}&current_weather=true`
+      );
+      const json = await res.json();
+      const cw = json?.current_weather;
+      if (!cw) { setState({ status: "denied" }); return; }
+      setState({
+        status: "ready",
+        temp: Math.round(cw.temperature),
+        code: cw.weathercode,
+        wind: Math.round(cw.windspeed),
+      });
+    } catch {
+      setState({ status: "denied" });
     }
-    fetchWeather();
-    return () => { cancelled = true; };
-  }, []);
+  }
 
-  if (permDenied || (!loading && !weather)) return null;
+  if (state.status === "idle" || state.status === "denied") {
+    return (
+      <Pressable
+        onPress={loadWeather}
+        accessibilityRole="button"
+        accessibilityLabel="Show local weather. Uses your location when you tap."
+        style={({ pressed }) => [
+          wxStyles.chip,
+          { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Feather name="cloud" size={13} color={colors.mutedForeground} />
+        <Text style={[wxStyles.label, { color: colors.mutedForeground }]}>
+          {state.status === "denied" ? "Weather off · tap to allow location" : "Weather"}
+        </Text>
+      </Pressable>
+    );
+  }
 
-  if (loading) {
+  if (state.status === "loading") {
     return (
       <View style={[wxStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Feather name="cloud" size={16} color={colors.mutedForeground} />
@@ -176,18 +208,18 @@ function WeatherWidget({ colors }: { colors: ColorsType }) {
     );
   }
 
-  const wmoCode = weather!.code;
-  const icon = WMO_ICON[wmoCode] ?? "cloud";
-  const label = WMO_LABEL[wmoCode] ?? "Weather";
+  const { temp, code, wind } = state;
+  const icon = WMO_ICON[code] ?? "cloud";
+  const label = WMO_LABEL[code] ?? "Weather";
 
   return (
     <View style={[wxStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <Feather name={icon as any} size={20} color={colors.primary} />
-      <Text style={[wxStyles.temp, { color: colors.foreground }]}>{weather!.temp}°C</Text>
+      <Text style={[wxStyles.temp, { color: colors.foreground }]}>{temp}°C</Text>
       <Text style={[wxStyles.label, { color: colors.mutedForeground }]}>{label}</Text>
       <View style={wxStyles.spacer} />
       <Feather name="wind" size={12} color={colors.mutedForeground} />
-      <Text style={[wxStyles.wind, { color: colors.mutedForeground }]}>{weather!.wind} km/h</Text>
+      <Text style={[wxStyles.wind, { color: colors.mutedForeground }]}>{wind} km/h</Text>
     </View>
   );
 }
@@ -197,6 +229,12 @@ const wxStyles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 8,
     borderRadius: 14, borderWidth: 1,
     paddingHorizontal: 14, paddingVertical: 10,
+  },
+  chip: {
+    flexDirection: "row", alignItems: "center", gap: 6,
+    alignSelf: "flex-start",
+    borderRadius: 999, borderWidth: 1,
+    paddingHorizontal: 12, paddingVertical: 7,
   },
   temp: { fontSize: 18, fontFamily: "Inter_700Bold" },
   label: { fontSize: 12, fontFamily: "Inter_500Medium" },
@@ -1213,6 +1251,42 @@ function handleNavigationRequest(url: string) {
     setPendingPermission(req);
   }
 
+  /**
+   * A site asked for its location (GEOLOCATION_GATE_SCRIPT in BrowserView).
+   *
+   * Nothing is granted until the user answers here. Deny answers the page with
+   * PERMISSION_DENIED so the site can show its own fallback — navigation and
+   * browsing are never blocked. Allow asks Android for the app permission at
+   * that moment, so the OS dialog is tied to a real site request instead of
+   * appearing when the browser opens.
+   */
+  function handleGeolocationRequest(req: { id: string; origin: string }) {
+    const host = normalizeDomain(req.origin) ?? req.origin;
+    const answer = (allowed: boolean) => {
+      browserRef.current?.injectScript(
+        `window.__hwbGeoAnswer && window.__hwbGeoAnswer(${JSON.stringify(req.id)}, ${allowed});`
+      );
+    };
+    Alert.alert(
+      "Location request",
+      `${host} wants to use your location.`,
+      [
+        { text: "Deny", style: "cancel", onPress: () => answer(false) },
+        {
+          text: "Allow",
+          onPress: async () => {
+            let granted = false;
+            try {
+              const { status } = await Location.requestForegroundPermissionsAsync();
+              granted = status === "granted";
+            } catch {}
+            answer(granted);
+          },
+        },
+      ]
+    );
+  }
+
   function handleWebViewMessage(data: any) {
     try {
       const msg = typeof data === "string" ? JSON.parse(data) : data;
@@ -1719,6 +1793,7 @@ function handleNavigationRequest(url: string) {
             onDownloadRequest={handleDownloadRequest}
             onContextRequest={handleContextRequest}
             onPermissionRequest={handlePermissionRequest}
+            onGeolocationRequest={handleGeolocationRequest}
             popupBlockEnabled={safetySettings.popupBlockEnabled}
             firewallCheck={firewallEnabled ? firewallShouldBlock : undefined}
             customUserAgent={getEffectiveUA()}

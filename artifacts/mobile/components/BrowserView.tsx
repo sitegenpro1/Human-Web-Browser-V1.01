@@ -43,6 +43,8 @@ type Props = {
     grant: () => void;
     deny: () => void;
   }) => void;
+  /** A page asked for its location; the app answers, nothing is auto-granted. */
+  onGeolocationRequest?: (req: { id: string; origin: string }) => void;
   popupBlockEnabled?: boolean;
   customUserAgent?: string;
   firewallCheck?: (url: string) => boolean;

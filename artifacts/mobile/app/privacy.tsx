@@ -29,7 +29,7 @@ const SECTIONS = [
   {
     title: "Location",
     body:
-      "The home screen can show local weather. If you allow location access, your approximate coordinates are sent to Open-Meteo (open-meteo.com) to fetch the forecast. Coordinates are not stored by us and are not linked to your identity. Denying location simply hides the weather.",
+      "Location is only used if you tap Weather on the home screen. Nothing asks for it when the browser opens. If you allow it, your approximate coordinates (two decimal places) are sent to Open-Meteo (open-meteo.com) to fetch the forecast; they are not stored by us and are not linked to your identity. Websites only get your location if they ask and you choose Allow in the prompt — a refusal never blocks browsing. Denying location simply hides the weather.",
   },
   {
     title: "Network Requests",
