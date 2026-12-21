@@ -1315,10 +1315,14 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
   forceDarkModeRef.current = forceDarkMode;
   const isPrivateRef = useRef(isPrivate);
   isPrivateRef.current = isPrivate;
+  // The URL whose load failed. A failed navigation still reaches onPageFinished
+  // on Android, so the error screen must be cleared on success, not on load end.
+  const failedUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (prevSourceUrlRef.current !== url) {
       prevSourceUrlRef.current = url;
+      failedUrlRef.current = null;
       setHasError(false);
       setErrorInfo(null);
     }
@@ -1430,6 +1434,15 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
 function handleNavChange(state: WebViewNavigation) {
     
     currentUrlRef.current = state.url;
+
+    // Navigating somewhere else clears the error for the page that failed.
+    // Reloading the same URL does not: the error stays until a load succeeds.
+    if (failedUrlRef.current && state.url && state.url !== failedUrlRef.current) {
+      failedUrlRef.current = null;
+      setHasError(false);
+      setErrorInfo(null);
+    }
+
     if (state.url) onUrlChange?.(state.url);
     onCanGoBack?.(state.canGoBack);
     onCanGoForward?.(state.canGoForward);
@@ -1455,7 +1468,10 @@ function handleNavChange(state: WebViewNavigation) {
   }
 
   function handleLoad() {
-    setHasError(false);
+    // onPageFinished also fires for a failed navigation on Android. Clearing the
+    // error here unconditionally hid our error screen and exposed the WebView's
+    // own one, which prints the raw event fields ("Domain: undefined").
+    if (!failedUrlRef.current) setHasError(false);
     onLoadEnd?.();
     injectPageScripts(currentUrlRef.current);
   }
@@ -1544,6 +1560,11 @@ function handleNavChange(state: WebViewNavigation) {
   }
 
   function handleError(event: any) {
+    // react-native-webview draws its own error page when a load fails —
+    // "Error loading page / Domain: undefined / Error Code: -2". preventDefault
+    // suppresses that: this component owns the error UI, and keeping the
+    // WebView mounted is what lets "Try again" reload it.
+    event?.preventDefault?.();
     const code = event.nativeEvent?.code ?? -1;
     const statusCode = event.nativeEvent?.statusCode;
     const description = String(event.nativeEvent?.description ?? "");
@@ -1571,6 +1592,7 @@ function handleNavChange(state: WebViewNavigation) {
       code,
       url: errUrl,
     };
+    failedUrlRef.current = errUrl;
     setHasError(true);
     setErrorInfo(err);
     onLoadEnd?.();
@@ -1650,6 +1672,7 @@ function handleNavChange(state: WebViewNavigation) {
           <Pressable
             style={({ pressed }) => [styles.retryBtn, { opacity: pressed ? 0.7 : 1 }]}
             onPress={() => {
+              failedUrlRef.current = null;
               setHasError(false);
               setErrorInfo(null);
               webViewRef.current?.reload();

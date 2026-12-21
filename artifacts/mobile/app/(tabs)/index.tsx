@@ -40,7 +40,7 @@ import { useSafety } from "@/context/SafetyContext";
 import { BraveUnavailableScreen } from "@/components/BraveUnavailableScreen";
 import { useTabs } from "@/context/TabsContext";
 import { type SearchEngine, buildSearchUrl } from "@/lib/buildSearchUrl";
-import { domainVerdict, needsNeutralNotice } from "@/lib/domainVerdict";
+import { domainVerdict } from "@/lib/domainVerdict";
 import { isLikelyUrl, normalizeDomain, sameDomain } from "@/lib/normalizeDomain";
 import { braveQueryFromUrl, isBraveSearchHost } from "@/lib/navigationSource";
 import { isSearchEngineAvailable } from "@/lib/settingsSchema";
@@ -861,8 +861,8 @@ export default function BrowserScreen() {
   // full-page screen takes over. Holding the URL lets the screen offer the same
   // query on another engine.
   const [braveBlockUrl, setBraveBlockUrl] = useState<string | null>(null);
-  // Unknown domains get one neutral notice per host per session. Never a block.
-  const [acknowledgedHosts, setAcknowledgedHosts] = useState<Set<string>>(() => new Set());
+  // Unknown domains load like any other page: no prompt, no approval step.
+  // "No safety data" is shown only on the Check screen, where the user asked.
 
   // ─ refs ─
   const browserRef = useRef<BrowserViewHandle>(null);
@@ -899,10 +899,6 @@ export default function BrowserScreen() {
     reputation &&
     (verdict === "known_malicious" || verdict === "reported") &&
     !isTrusted;
-  const showUnknownNotice =
-    !isHome &&
-    !braveBlockUrl &&
-    needsNeutralNotice(verdict, currentDomain || null, acknowledgedHosts);
   const bookmarkedUrl = activeUrl ? isBookmarked(activeUrl) : false;
 
   // ─ tab sync effect ─
@@ -1169,12 +1165,6 @@ function handleNavigationRequest(url: string) {
         : "https://www.google.com/webhp?udm=14";
     setBraveBlockUrl(null);
     navigate(query ? buildSearchUrl(query, engine) ?? home : home);
-  }
-
-  /** "Go Back" from the unknown-domain notice: real history when there is any. */
-  function goBackOrHome() {
-    if (canGoBack) browserRef.current?.goBack();
-    else goHome();
   }
 
   function handleDownloadRequest(url: string, filename: string) {
@@ -1604,43 +1594,6 @@ function handleNavigationRequest(url: string) {
           <Pressable onPress={() => setWarningDismissed(true)} hitSlop={8}>
             <Feather name="x" size={14} color={colors.mutedForeground} />
           </Pressable>
-        </View>
-      )}
-
-      {/* ── No reputation data: neutral, non-blocking, once per host ── */}
-      {showUnknownNotice && (
-        <View
-          style={[styles.unknownNotice, { backgroundColor: colors.card, borderColor: colors.border }]}
-          accessibilityRole="alert"
-        >
-          <View style={styles.unknownTop}>
-            <Feather name="info" size={14} color={colors.mutedForeground} />
-            <View style={styles.unknownCopy}>
-              <Text style={[styles.unknownTitle, { color: colors.foreground }]} numberOfLines={1}>
-                No safety data for {currentDomain}
-              </Text>
-              <Text style={[styles.unknownBody, { color: colors.mutedForeground }]}>
-                No reports on record. That means unknown, not unsafe — the page is already open.
-              </Text>
-            </View>
-          </View>
-          <View style={styles.unknownActions}>
-            <Pressable
-              onPress={() => {
-                setAcknowledgedHosts((prev) => new Set(prev).add(currentDomain));
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              }}
-              style={({ pressed }) => [styles.unknownPrimary, { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
-            >
-              <Text style={[styles.unknownPrimaryText, { color: colors.primaryForeground }]}>Continue Anyway</Text>
-            </Pressable>
-            <Pressable
-              onPress={goBackOrHome}
-              style={({ pressed }) => [styles.unknownSecondary, { borderColor: colors.border, opacity: pressed ? 0.8 : 1 }]}
-            >
-              <Text style={[styles.unknownSecondaryText, { color: colors.foreground }]}>Go Back</Text>
-            </Pressable>
-          </View>
         </View>
       )}
 
@@ -2179,40 +2132,6 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   aiToastText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
-
-  // Unknown domain: neutral, dismissible, never red. The page is already open;
-  // this only says "no data", which is not a verdict.
-  unknownNotice: {
-    marginHorizontal: 12,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    gap: 10,
-  },
-  unknownTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  unknownCopy: { flex: 1, gap: 2 },
-  unknownTitle: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
-  unknownBody: { fontSize: 11, lineHeight: 16, fontFamily: "Inter_400Regular" },
-  unknownActions: { flexDirection: "row", gap: 8 },
-  unknownPrimary: {
-    flex: 1,
-    height: 34,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  unknownPrimaryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
-  unknownSecondary: {
-    flex: 1,
-    height: 34,
-    borderRadius: 9,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  unknownSecondaryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
 
   // WebView container
   webviewContainer: { flex: 1, backgroundColor: "#FFFFFF" },

@@ -38,23 +38,12 @@ export const MALICIOUS_TIERS: readonly DomainRiskTier[] = ["block_strict"];
 export const REPORTED_TIERS: readonly DomainRiskTier[] = ["watch", "warn", "hide_strict"];
 
 /**
- * Hosts that must never show a "no reputation data" prompt: they are search
- * result pages, and a prompt on every search would be noise, not a warning.
+ * The single domain decision.
+ *
+ * Unknown domains load normally: nothing here asks the user to approve them.
+ * "No safety data" is informational and belongs to the Check screen, where the
+ * user asked for a reputation lookup — not to normal browsing.
  */
-const SEARCH_ENGINE_HOSTS = [
-  /^(?:[a-z0-9-]+\.)*google\.[a-z.]{2,}$/,
-  /^(?:[a-z0-9-]+\.)*duckduckgo\.com$/,
-  /^(?:[a-z0-9-]+\.)*bing\.com$/,
-  /^search\.brave\.com$/,
-  /^(?:[a-z0-9-]+\.)*yahoo\.com$/,
-  /^(?:[a-z0-9-]+\.)*startpage\.com$/,
-];
-
-export function isSearchEngineHost(host: string | null | undefined): boolean {
-  if (!host) return false;
-  return SEARCH_ENGINE_HOSTS.some((pattern) => pattern.test(host));
-}
-
 export function domainVerdict(input: {
   host: string | null;
   isTrusted: boolean;
@@ -80,19 +69,4 @@ export function domainVerdict(input: {
 /** States that stop the navigation until the user chooses. */
 export function requiresDecision(verdict: DomainVerdict): boolean {
   return verdict === "user_blocked" || verdict === "known_malicious";
-}
-
-/**
- * Unknown domains get one neutral, dismissible notice per domain per session —
- * never a block, and never the malicious styling.
- */
-export function needsNeutralNotice(
-  verdict: DomainVerdict,
-  host: string | null,
-  acknowledged: ReadonlySet<string>
-): boolean {
-  if (verdict !== "unknown") return false;
-  if (!host) return false;
-  if (isSearchEngineHost(host)) return false;
-  return !acknowledged.has(host);
 }

@@ -17,8 +17,6 @@ import {
 } from "../normalizeDomain.ts";
 import {
   domainVerdict,
-  isSearchEngineHost,
-  needsNeutralNotice,
   requiresDecision,
 } from "../domainVerdict.ts";
 
@@ -121,26 +119,66 @@ check("reported never blocks", () => assert.equal(requiresDecision("reported"), 
 check("user block stops the navigation", () => assert.equal(requiresDecision("user_blocked"), true));
 check("malicious stops the navigation", () => assert.equal(requiresDecision("known_malicious"), true));
 
-// --- the neutral notice ------------------------------------------------------
-check("unknown gets one notice", () =>
-  assert.equal(needsNeutralNotice("unknown", "example.com", new Set()), true));
-check("acknowledged host is quiet", () =>
-  assert.equal(needsNeutralNotice("unknown", "example.com", new Set(["example.com"])), false));
-check("notice is per host", () =>
-  assert.equal(needsNeutralNotice("unknown", "other.com", new Set(["example.com"])), true));
-check("malicious is not downgraded to the neutral notice", () =>
-  assert.equal(needsNeutralNotice("known_malicious", "example.com", new Set()), false));
-check("search engines never prompt", () =>
-  assert.equal(needsNeutralNotice("unknown", "google.com", new Set()), false));
-check("search engine hosts are recognised", () => {
-  assert.equal(isSearchEngineHost("google.co.uk"), true);
-  assert.equal(isSearchEngineHost("www.google.com"), true);
-  assert.equal(isSearchEngineHost("duckduckgo.com"), true);
-  assert.equal(isSearchEngineHost("html.duckduckgo.com"), true);
-  assert.equal(isSearchEngineHost("bing.com"), true);
-  assert.equal(isSearchEngineHost("example.com"), false);
-  assert.equal(isSearchEngineHost("notgoogle.com"), false);
-  assert.equal(isSearchEngineHost(null), false);
+// --- regression: browsing an unknown domain needs no approval ---------------
+// This is the reported bug: brave.com, and any site without reports, reached
+// the "unknown" state and the app asked the user to approve it. Unknown must
+// be a silent, normal load.
+check("brave.com is unknown, not blocked", () =>
+  assert.equal(
+    domainVerdict({ host: "brave.com", isTrusted: false, isUserBlocked: false, reputation: rep({ domain: "brave.com" }) }),
+    "unknown"
+  ));
+check("brave.com needs no decision", () =>
+  assert.equal(
+    requiresDecision(
+      domainVerdict({ host: "brave.com", isTrusted: false, isUserBlocked: false, reputation: null })
+    ),
+    false
+  ));
+check("www.brave.com is the same host and needs no decision", () =>
+  assert.equal(
+    requiresDecision(
+      domainVerdict({ host: normalizeDomain("https://www.brave.com"), isTrusted: false, isUserBlocked: false, reputation: null })
+    ),
+    false
+  ));
+check("an unknown domain is never reported as clean or safe", () => {
+  // The verdict vocabulary has no "clean"/"safe" member: absence of data can
+  // only ever be "unknown".
+  const verdict = domainVerdict({ host: "example.com", isTrusted: false, isUserBlocked: false, reputation: rep({}) });
+  assert.equal(verdict, "unknown");
+  assert.notEqual(verdict, "trusted");
+  assert.notEqual(verdict, "known_malicious");
+});
+check("every plain site in a browsing session is unknown and free to load", () => {
+  const hosts = ["brave.com", "example.com", "news.ycombinator.com", "wikipedia.org"];
+  for (const host of hosts) {
+    const verdict = domainVerdict({ host, isTrusted: false, isUserBlocked: false, reputation: null });
+    assert.equal(verdict, "unknown", host);
+    assert.equal(requiresDecision(verdict), false, host);
+  }
+});
+
+// --- regression: the four states the user asked to be preserved --------------
+check("trusted domain loads and is not treated as malicious", () => {
+  const verdict = domainVerdict({ host: "example.com", isTrusted: true, isUserBlocked: false, reputation: rep({ totalReports: 90, tier: "block_strict" }) });
+  assert.equal(verdict, "trusted");
+  assert.equal(requiresDecision(verdict), false);
+});
+check("reported domain keeps its warning but does not block", () => {
+  const verdict = domainVerdict({ host: "example.com", isTrusted: false, isUserBlocked: false, reputation: rep({ totalReports: 6, tier: "hide_strict" }) });
+  assert.equal(verdict, "reported");
+  assert.equal(requiresDecision(verdict), false);
+});
+check("user-blocked domain stays blocked", () => {
+  const verdict = domainVerdict({ host: "example.com", isTrusted: false, isUserBlocked: true, reputation: null });
+  assert.equal(verdict, "user_blocked");
+  assert.equal(requiresDecision(verdict), true);
+});
+check("malicious domain stays blocked", () => {
+  const verdict = domainVerdict({ host: "example.com", isTrusted: false, isUserBlocked: false, reputation: rep({ totalReports: 80, tier: "block_strict" }) });
+  assert.equal(verdict, "known_malicious");
+  assert.equal(requiresDecision(verdict), true);
 });
 
 if (failures.length > 0) {
