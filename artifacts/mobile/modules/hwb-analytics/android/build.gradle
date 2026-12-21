@@ -24,3 +24,12 @@ dependencies {
   // Nothing here touches the Android runtime, so no device or emulator is needed.
   testImplementation "junit:junit:4.13.2"
 }
+
+// One line per test in the CI log, so a failing case is named without having to
+// dig through the HTML report.
+tasks.withType(Test).configureEach {
+  testLogging {
+    events "passed", "failed", "skipped"
+    exceptionFormat "full"
+  }
+}

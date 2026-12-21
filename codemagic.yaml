@@ -112,7 +112,23 @@ workflows:
           chmod +x gradlew
           # JVM-only tests: no device, no emulator. They pin the native allowlist
           # for feature_used and error_shown, which Build 5 silently dropped.
-          ./gradlew :hwb-analytics:testDebugUnitTest --no-daemon --stacktrace
+          # --console=plain keeps diagnostics on single lines, and they are echoed
+          # again on failure because Codemagic only keeps the tail of a step log.
+          LOG=/tmp/hwb-kotlin-tests.log
+          if ! ./gradlew :hwb-analytics:testDebugUnitTest --no-daemon --stacktrace --console=plain > "$LOG" 2>&1; then
+            echo "--- compiler diagnostics ---"
+            grep -E '^e: |error:|Unresolved|None of the following|Type mismatch' "$LOG" | head -40 || true
+            echo "--- tail ---"
+            tail -n 60 "$LOG"
+            exit 1
+          fi
+          echo "--- Kotlin test results ---"
+          for f in "$EXPO_PROJECT_DIR"/modules/hwb-analytics/android/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            [ -f "$f" ] || continue
+            grep -o '<testcase name="[^"]*"' "$f" | sed 's/<testcase name="/  case: /; s/"$//' || true
+            grep -o 'tests="[0-9]*"[^>]*failures="[0-9]*"[^>]*errors="[0-9]*"' "$f" | head -1 || true
+          done
+          grep -E 'BUILD SUCCESSFUL|BUILD FAILED' "$LOG" | tail -1 || true
 
       - name: Set OTA update channel
         script: |

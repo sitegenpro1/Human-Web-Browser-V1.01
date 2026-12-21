@@ -125,9 +125,9 @@ class AnalyticsPolicyTest {
     // lib/analyticsPolicy.ts pins the same bound in its TOKEN regex.
     assertEquals(40, AnalyticsPolicy.MAX_STRING)
     assertEquals(
+      "a 40-character token is well-formed but is not an allowlisted feature value",
       emptyMap<String, Any>(),
       clean("feature_used", "feature" to "a".repeat(AnalyticsPolicy.MAX_STRING))!!.params,
-      "a 40-character token is well-formed but is not an allowlisted feature value",
     )
   }
 
