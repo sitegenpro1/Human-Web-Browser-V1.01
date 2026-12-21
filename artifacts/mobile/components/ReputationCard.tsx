@@ -29,7 +29,9 @@ export function ReputationCard({ reputation, isTrusted, isBlocked }: Props) {
         <Text style={[styles.domain, { color: colors.foreground }]} numberOfLines={1}>
           {reputation.domain}
         </Text>
-        <RiskBadge tier={isBlocked ? "block_strict" : reputation.tier} />
+        <RiskBadge
+          tier={isBlocked ? "block_strict" : reputation.totalReports === 0 ? "unknown" : reputation.tier}
+        />
       </View>
 
       {isTrusted && (
@@ -49,7 +51,9 @@ export function ReputationCard({ reputation, isTrusted, isBlocked }: Props) {
       )}
 
       <Text style={[styles.copy, { color: colors.mutedForeground }]}>
-        {tierCopy(reputation.tier)}
+        {reputation.totalReports === 0
+          ? "No reports on record for this domain. Unknown is not the same as unsafe — the page is not blocked."
+          : tierCopy(reputation.tier)}
       </Text>
 
       <Text style={[styles.disclaimer, { color: colors.mutedForeground }]}>

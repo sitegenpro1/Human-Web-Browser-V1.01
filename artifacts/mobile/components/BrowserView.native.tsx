@@ -32,7 +32,7 @@ type Props = {
   onCanGoForward?: (can: boolean) => void;
   onNavigationRequest?: (url: string) => void;
   /** A navigation to the withdrawn Brave Search endpoint was refused. */
-  onBraveBlocked?: () => void;
+  onBraveBlocked?: (url: string) => void;
   onError?: (err: BrowserError) => void;
   onAiHideResult?: (success: boolean) => void;
   onTextSelection?: (text: string) => void;
@@ -1526,7 +1526,7 @@ function handleNavChange(state: WebViewNavigation) {
       // Refuse the navigation and let the app explain. Every other brave.com
       // host is ordinary browsing and is left alone.
       if (!BRAVE_SEARCH_AVAILABLE) {
-        onBraveBlocked?.();
+        onBraveBlocked?.(reqUrl);
         return false;
       }
       // Kept for the restoration. Brave only stays AI-free while summary=0 is

@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useRef, useState } from 
 
 import { generateId } from "@/lib/generateId";
 
+import { normalizeDomain } from "@/lib/normalizeDomain";
+
 export type Tab = {
   id: string;
   url: string;
@@ -23,7 +25,10 @@ type TabsContextValue = {
 const TabsContext = createContext<TabsContextValue | null>(null);
 
 function makeTab(url = "", isPrivate = false): Tab {
-  return { id: generateId(), url, title: url ? url : "New Tab", isPrivate };
+  // The tab title starts as the host, never the raw URL: a tab card that shows
+  // "https://example.com/a?b=c" instead of "example.com" reads as unlabelled,
+  // and the real title replaces it as soon as the page reports one.
+  return { id: generateId(), url, title: url ? (normalizeDomain(url) ?? "New Tab") : "New Tab", isPrivate };
 }
 
 export function TabsProvider({ children }: { children: React.ReactNode }) {

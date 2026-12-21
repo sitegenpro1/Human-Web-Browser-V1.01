@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 
 import {
+  braveQueryFromUrl,
   isBenignNavigationAbort,
   isBraveSearchHost,
   shouldApplySource,
@@ -187,6 +188,23 @@ check("brave.com and its other subdomains are ordinary browsing", () => {
 
 check("a query that merely mentions the host is not a navigation", () => {
   assert.equal(isBraveSearchHost("https://search.brave.com 429 captcha"), false);
+});
+
+// --- the unavailability screen keeps the query ------------------------------
+check("the Brave query is carried over", () => {
+  assert.equal(braveQueryFromUrl("https://search.brave.com/search?q=hello+world&summary=0"), "hello world");
+  assert.equal(braveQueryFromUrl("https://search.brave.com/search?q=caf%C3%A9%20creme"), "café creme");
+});
+
+check("a Brave URL without a query has no query", () => {
+  assert.equal(braveQueryFromUrl("https://search.brave.com/"), null);
+  assert.equal(braveQueryFromUrl("https://search.brave.com/search?q=%20%20"), null);
+});
+
+check("only the Brave Search host yields a query", () => {
+  assert.equal(braveQueryFromUrl("https://brave.com/search?q=x"), null);
+  assert.equal(braveQueryFromUrl("https://www.brave.com/?q=x"), null);
+  assert.equal(braveQueryFromUrl("https://example.com/?q=x"), null);
 });
 
 if (failures.length) {

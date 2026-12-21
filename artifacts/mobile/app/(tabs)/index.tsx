@@ -37,11 +37,13 @@ import { useProfiles } from "@/context/ProfileContext";
 import { useResearch } from "@/context/ResearchContext";
 import { useSessions } from "@/context/SessionContext";
 import { useSafety } from "@/context/SafetyContext";
+import { BraveUnavailableScreen } from "@/components/BraveUnavailableScreen";
 import { useTabs } from "@/context/TabsContext";
 import { type SearchEngine, buildSearchUrl } from "@/lib/buildSearchUrl";
-import { isLikelyUrl, normalizeDomain } from "@/lib/normalizeDomain";
-import { isBraveSearchHost } from "@/lib/navigationSource";
-import { BRAVE_SEARCH_NOTICE, isSearchEngineAvailable } from "@/lib/settingsSchema";
+import { domainVerdict, needsNeutralNotice } from "@/lib/domainVerdict";
+import { isLikelyUrl, normalizeDomain, sameDomain } from "@/lib/normalizeDomain";
+import { braveQueryFromUrl, isBraveSearchHost } from "@/lib/navigationSource";
+import { isSearchEngineAvailable } from "@/lib/settingsSchema";
 import { trackSearch } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
@@ -90,7 +92,9 @@ function getDisplayUrl(url: string): string {
     const u = new URL(url);
     let host = u.hostname;
     if (host.startsWith("www.")) host = host.slice(4);
-    return host;
+    // A page with no hostname (about:blank, a data: URL) would leave the
+    // address bar empty, which reads as "no site" — show the raw URL instead.
+    return host || url;
   } catch {
     return url;
   }
@@ -853,9 +857,12 @@ export default function BrowserScreen() {
   const { addEntry: addClipboardEntry } = useClipboard();
   const [popupToast, setPopupToast] = useState(false);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
-  // Brave Search is withdrawn; this drives the notice for the rare paths that
-  // can still produce a Brave URL (a stale engine selection or a direct link).
-  const [braveNotice, setBraveNotice] = useState(false);
+  // Brave Search is withdrawn: a navigation to the endpoint is refused and the
+  // full-page screen takes over. Holding the URL lets the screen offer the same
+  // query on another engine.
+  const [braveBlockUrl, setBraveBlockUrl] = useState<string | null>(null);
+  // Unknown domains get one neutral notice per host per session. Never a block.
+  const [acknowledgedHosts, setAcknowledgedHosts] = useState<Set<string>>(() => new Set());
 
   // ─ refs ─
   const browserRef = useRef<BrowserViewHandle>(null);
@@ -873,13 +880,29 @@ export default function BrowserScreen() {
     () => (currentDomain ? getDomainReputation(currentDomain) : null),
     [currentDomain, getDomainReputation]
   );
-  const isTrusted = currentDomain ? trustedDomains.includes(currentDomain) : false;
-  const isBlocked = !forceLoad && currentDomain ? blockedDomains.includes(currentDomain) : false;
+  // ── domain safety ──
+  // Both lists are compared through canonicalDomain, because a stored entry can
+  // be "www.Example.com" or "example.com." while the live host is "example.com".
+  // Comparing raw strings made a blocklist entry miss and a reported domain look
+  // unknown. sameDomain only widens matching between forms of the same host.
+  const isTrusted = currentDomain ? trustedDomains.some((d) => sameDomain(d, currentDomain)) : false;
+  const isOnBlocklist = currentDomain ? blockedDomains.some((d) => sameDomain(d, currentDomain)) : false;
+  const isBlocked = !forceLoad && isOnBlocklist;
+  // One decision, four outcomes: trusted / user_blocked / known_malicious /
+  // reported / unknown. "No data" is never "malicious".
+  const verdict = useMemo(
+    () => domainVerdict({ host: currentDomain || null, isTrusted, isUserBlocked: isOnBlocklist, reputation }),
+    [currentDomain, isTrusted, isOnBlocklist, reputation]
+  );
   const showWarning =
     !warningDismissed &&
     reputation &&
-    !isTrusted &&
-    ["warn", "hide_strict", "block_strict"].includes(reputation.tier);
+    (verdict === "known_malicious" || verdict === "reported") &&
+    !isTrusted;
+  const showUnknownNotice =
+    !isHome &&
+    !braveBlockUrl &&
+    needsNeutralNotice(verdict, currentDomain || null, acknowledgedHosts);
   const bookmarkedUrl = activeUrl ? isBookmarked(activeUrl) : false;
 
   // ─ tab sync effect ─
@@ -892,6 +915,7 @@ export default function BrowserScreen() {
       setEditingAddress(false);
       setWarningDismissed(false);
       setForceLoad(false);
+      setBraveBlockUrl(null);
       setShowFindBar(false);
       setIsReaderMode(false);
       setIsDarkMode(false);
@@ -926,15 +950,6 @@ export default function BrowserScreen() {
     return () => clearTimeout(t);
   }, [downloadToast]);
 
-  // ─ Brave unavailability notice dismiss ─
-  // Longer than the other toasts because the message is a full sentence, and it
-  // is dismissible, so it never stands between the user and the page.
-  useEffect(() => {
-    if (!braveNotice) return;
-    const t = setTimeout(() => setBraveNotice(false), 8000);
-    return () => clearTimeout(t);
-  }, [braveNotice]);
-
   // ─ permission request dialog ─
   useEffect(() => {
     if (!pendingPermission) return;
@@ -967,6 +982,7 @@ export default function BrowserScreen() {
   // ─ Android hardware back button ─
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (braveBlockUrl) { setBraveBlockUrl(null); return true; }
       if (showSheet) { setShowSheet(false); return true; }
       if (showFindBar) { setShowFindBar(false); return true; }
       if (isEditingAddress) { setEditingAddress(false); setAddressInput(activeUrl ? getDisplayUrl(activeUrl) : ""); return true; }
@@ -975,7 +991,7 @@ export default function BrowserScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [showSheet, showFindBar, isEditingAddress, canGoBack, isHome, activeUrl]);
+  }, [braveBlockUrl, showSheet, showFindBar, isEditingAddress, canGoBack, isHome, activeUrl]);
 
   // ─ navigate ─
   const navigate = useCallback(
@@ -985,10 +1001,12 @@ export default function BrowserScreen() {
 
       // A direct request for the Brave Search endpoint is refused here too, so
       // it is covered from the home screen, the address bar and history — not
-      // only from links inside a page. brave.com itself is not matched.
+      // only from links inside a page. brave.com itself is not matched, and the
+      // full-page screen explains the withdrawal instead of loading a 429.
       const asUrl = /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed;
       if (isBraveSearchHost(asUrl)) {
-        setBraveNotice(true);
+        setBraveBlockUrl(asUrl);
+        Keyboard.dismiss();
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         return;
       }
@@ -997,11 +1015,10 @@ export default function BrowserScreen() {
       const queryText = chipObj && !isLikelyUrl(trimmed) ? `${trimmed} ${chipObj.suffix}` : trimmed;
       // Brave is withdrawn: a selection made before the update cannot survive
       // normalization, but if one is ever seen the search still runs on an
-      // available engine and the notice explains why.
+      // available engine.
       const engine: SearchEngine = isSearchEngineAvailable(selectedEngine)
         ? selectedEngine
         : "google_web";
-      if (engine !== selectedEngine) setBraveNotice(true);
       const url = buildSearchUrl(queryText, engine);
       if (!url) return;
       // Analytics: engine name only. The query itself never leaves the device.
@@ -1015,6 +1032,7 @@ export default function BrowserScreen() {
       setEditingAddress(false);
       setWarningDismissed(false);
       setForceLoad(false);
+      setBraveBlockUrl(null);
       setIsReaderMode(false);
       if (url === activeUrl) browserRef.current?.reload();
       updateTab(activeTab.id, { url });
@@ -1040,6 +1058,7 @@ export default function BrowserScreen() {
     setEditingAddress(false);
     setWarningDismissed(false);
     setForceLoad(false);
+    setBraveBlockUrl(null);
     setCanGoBack(false);
     setCanGoForward(false);
     setShowFindBar(false);
@@ -1049,7 +1068,9 @@ export default function BrowserScreen() {
   }
 
 function handleUrlChange(url: string) {
-    if (__DEV__) console.log('[NAV] handleUrlChange:', url);
+    // Host only, and never in a private session: a URL can carry a search query
+    // or a private page address, and neither belongs in a log.
+    if (__DEV__ && !isPrivateSession) console.log('[NAV] host:', normalizeDomain(url) ?? 'unparsed');
     setActiveUrl(url);
     if (!isEditingAddressRef.current) setAddressInput(getDisplayUrl(url));
     updateTab(browserTabId, { url });
@@ -1063,17 +1084,18 @@ function handleUrlChange(url: string) {
   }
 
 function handleNavigationRequest(url: string) {
-    if (__DEV__) console.log('[NAV] handleNavigationRequest:', url);
+    if (__DEV__ && !isPrivateSession) console.log('[NAV] request host:', normalizeDomain(url) ?? 'unparsed');
     if (isBraveSearchHost(url)) {
       // The WebView refuses this itself (onBraveBlocked); this covers the web
       // fallback and any other caller that hands a request over.
-      setBraveNotice(true);
+      setBraveBlockUrl(url);
       return;
     }
     if (/^https?:\/\/(?:[\w-]+\.)?bing\.com/i.test(url)) {
       setBingWarningUrl(url);
       return;
     }
+    setBraveBlockUrl(null);
     setActiveUrl(url);
     if (!isEditingAddressRef.current) setAddressInput(getDisplayUrl(url));
     updateTab(browserTabId, { url });
@@ -1123,9 +1145,36 @@ function handleNavigationRequest(url: string) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }
 
-  function handleBraveBlocked() {
-    setBraveNotice(true);
+  // The WebView refused a request to the withdrawn endpoint. Show the page.
+  function handleBraveBlocked(url: string) {
+    setBraveBlockUrl(url || "https://search.brave.com/");
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+  }
+
+  /** Leave the Brave screen without moving the tab; the page underneath stays. */
+  function handleBraveBack() {
+    setBraveBlockUrl(null);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  /**
+   * Run the query the Brave URL was carrying on an engine that works. With no
+   * query (the endpoint's front page) this opens that engine's front page.
+   */
+  function handleBraveFallback(engine: "google_web" | "duckduckgo") {
+    const query = braveBlockUrl ? braveQueryFromUrl(braveBlockUrl) : null;
+    const home =
+      engine === "duckduckgo"
+        ? "https://html.duckduckgo.com/html/"
+        : "https://www.google.com/webhp?udm=14";
+    setBraveBlockUrl(null);
+    navigate(query ? buildSearchUrl(query, engine) ?? home : home);
+  }
+
+  /** "Go Back" from the unknown-domain notice: real history when there is any. */
+  function goBackOrHome() {
+    if (canGoBack) browserRef.current?.goBack();
+    else goHome();
   }
 
   function handleDownloadRequest(url: string, filename: string) {
@@ -1558,6 +1607,43 @@ function handleNavigationRequest(url: string) {
         </View>
       )}
 
+      {/* ── No reputation data: neutral, non-blocking, once per host ── */}
+      {showUnknownNotice && (
+        <View
+          style={[styles.unknownNotice, { backgroundColor: colors.card, borderColor: colors.border }]}
+          accessibilityRole="alert"
+        >
+          <View style={styles.unknownTop}>
+            <Feather name="info" size={14} color={colors.mutedForeground} />
+            <View style={styles.unknownCopy}>
+              <Text style={[styles.unknownTitle, { color: colors.foreground }]} numberOfLines={1}>
+                No safety data for {currentDomain}
+              </Text>
+              <Text style={[styles.unknownBody, { color: colors.mutedForeground }]}>
+                No reports on record. That means unknown, not unsafe — the page is already open.
+              </Text>
+            </View>
+          </View>
+          <View style={styles.unknownActions}>
+            <Pressable
+              onPress={() => {
+                setAcknowledgedHosts((prev) => new Set(prev).add(currentDomain));
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={({ pressed }) => [styles.unknownPrimary, { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
+            >
+              <Text style={[styles.unknownPrimaryText, { color: colors.primaryForeground }]}>Continue Anyway</Text>
+            </Pressable>
+            <Pressable
+              onPress={goBackOrHome}
+              style={({ pressed }) => [styles.unknownSecondary, { borderColor: colors.border, opacity: pressed ? 0.8 : 1 }]}
+            >
+              <Text style={[styles.unknownSecondaryText, { color: colors.foreground }]}>Go Back</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
       {/* ── AI toast ── */}
       {aiToast && (
         <View style={[styles.aiToast, { backgroundColor: aiToast.success ? colors.clean + "18" : colors.warn + "18" }]}>
@@ -1590,21 +1676,6 @@ function handleNavigationRequest(url: string) {
           <Text style={[styles.aiToastText, { color: colors.clean }]} numberOfLines={1}>
             Downloading: {downloadToast}
           </Text>
-        </Pressable>
-      )}
-
-      {/* ── Brave Search unavailable notice ── */}
-      {braveNotice && (
-        <Pressable
-          style={[styles.braveNotice, { backgroundColor: colors.card, borderColor: colors.warn + "60" }]}
-          onPress={() => setBraveNotice(false)}
-          accessibilityRole="alert"
-        >
-          <Feather name="info" size={13} color={colors.warn} style={styles.braveNoticeIcon} />
-          <Text style={[styles.braveNoticeText, { color: colors.foreground }]}>
-            {BRAVE_SEARCH_NOTICE}
-          </Text>
-          <Feather name="x" size={12} color={colors.mutedForeground} />
         </Pressable>
       )}
 
@@ -1736,6 +1807,17 @@ function handleNavigationRequest(url: string) {
             onPress={() => { setShowSheet(true); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
           />
         </View>
+      )}
+
+      {/* ── Brave Search unavailable: full page over the chrome ── */}
+      {braveBlockUrl && (
+        <BraveUnavailableScreen
+          host="search.brave.com"
+          query={braveQueryFromUrl(braveBlockUrl)}
+          onBack={handleBraveBack}
+          onGoogle={() => handleBraveFallback("google_web")}
+          onDuckDuckGo={() => handleBraveFallback("duckduckgo")}
+        />
       )}
 
       {/* ── Actions sheet ── */}
@@ -2098,21 +2180,39 @@ const styles = StyleSheet.create({
   },
   aiToastText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
 
-  // Brave unavailable notice: a full sentence, so it wraps to three lines
-  // instead of being clipped, and it is tap-to-dismiss.
-  braveNotice: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
+  // Unknown domain: neutral, dismissible, never red. The page is already open;
+  // this only says "no data", which is not a verdict.
+  unknownNotice: {
     marginHorizontal: 12,
     marginBottom: 6,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
+    gap: 10,
   },
-  braveNoticeIcon: { marginTop: 1 },
-  braveNoticeText: { flex: 1, fontSize: 11, lineHeight: 16, fontFamily: "Inter_600SemiBold" },
+  unknownTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  unknownCopy: { flex: 1, gap: 2 },
+  unknownTitle: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  unknownBody: { fontSize: 11, lineHeight: 16, fontFamily: "Inter_400Regular" },
+  unknownActions: { flexDirection: "row", gap: 8 },
+  unknownPrimary: {
+    flex: 1,
+    height: 34,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unknownPrimaryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  unknownSecondary: {
+    flex: 1,
+    height: 34,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unknownSecondaryText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
 
   // WebView container
   webviewContainer: { flex: 1, backgroundColor: "#FFFFFF" },

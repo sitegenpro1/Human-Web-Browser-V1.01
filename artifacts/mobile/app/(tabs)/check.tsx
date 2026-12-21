@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ReputationCard } from "@/components/ReputationCard";
 import { useApp } from "@/context/AppContext";
 import { useColors } from "@/hooks/useColors";
-import { normalizeDomain } from "@/lib/normalizeDomain";
+import { normalizeDomain, sameDomain } from "@/lib/normalizeDomain";
 import { DomainReputation } from "@/lib/riskScore";
 
 export default function CheckScreen() {
@@ -62,8 +62,10 @@ export default function CheckScreen() {
   }
 
   const domain = reputation?.domain ?? "";
-  const isBlocked = blockedDomains.includes(domain);
-  const isTrusted = trustedDomains.includes(domain);
+  // Canonical comparison: a stored entry can be "www.example.com" while the
+  // live host is "example.com".
+  const isBlocked = !!domain && blockedDomains.some((d) => sameDomain(d, domain));
+  const isTrusted = !!domain && trustedDomains.some((d) => sameDomain(d, domain));
 
   return (
     <KeyboardAvoidingView

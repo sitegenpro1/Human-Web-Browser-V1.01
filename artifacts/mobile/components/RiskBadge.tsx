@@ -5,7 +5,8 @@ import { DomainRiskTier, tierLabel } from "@/lib/riskScore";
 import { useColors } from "@/hooks/useColors";
 
 type Props = {
-  tier: DomainRiskTier;
+  /** "unknown" means there is no data at all — not a tier, and not a verdict. */
+  tier: DomainRiskTier | "unknown";
   size?: "sm" | "md";
 };
 
@@ -18,6 +19,7 @@ export function RiskBadge({ tier, size = "md" }: Props) {
     warn: colors.warn,
     hide_strict: colors.hideStrict,
     block_strict: colors.blockStrict,
+    unknown: colors.mutedForeground,
   }[tier];
 
   const isSmall = size === "sm";
@@ -38,7 +40,7 @@ export function RiskBadge({ tier, size = "md" }: Props) {
           isSmall && styles.labelSm,
         ]}
       >
-        {tierLabel(tier)}
+        {tier === "unknown" ? "No data" : tierLabel(tier)}
       </Text>
     </View>
   );

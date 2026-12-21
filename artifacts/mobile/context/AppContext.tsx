@@ -8,7 +8,7 @@ import React, {
 } from "react";
 
 import { generateId } from "@/lib/generateId";
-import { normalizeDomain } from "@/lib/normalizeDomain";
+import { canonicalDomain, normalizeDomain, sameDomain } from "@/lib/normalizeDomain";
 import { canReport, recordReport } from "@/lib/reportLimits";
 import { trackAiHidden } from "@/lib/analytics";
 import {
@@ -183,7 +183,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addBlockedDomain = useCallback(async (domain: string) => {
-    const normalized = normalizeDomain(domain) ?? domain.toLowerCase().trim();
+    // One canonical form, so "www.Example.com" and "example.com." cannot become
+    // a second entry that never matches the live hostname.
+    const normalized = canonicalDomain(domain);
+    if (!normalized) return;
     setBlockedDomains((prev) => {
       if (prev.includes(normalized)) return prev;
       const next = [normalized, ...prev];
@@ -201,7 +204,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addTrustedDomain = useCallback(async (domain: string) => {
-    const normalized = normalizeDomain(domain) ?? domain.toLowerCase().trim();
+    const normalized = canonicalDomain(domain);
+    if (!normalized) return;
     setTrustedDomains((prev) => {
       if (prev.includes(normalized)) return prev;
       const next = [normalized, ...prev];
@@ -220,7 +224,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const getDomainReputation = useCallback(
     (domain: string): DomainReputation => {
-      const localReports = reports.filter((r) => r.domain === domain);
+      // Reports are matched on the canonical host: a report stored by an older
+      // build (or an imported backup) can say "www.example.com" or
+      // "Example.com", and an exact match made that report invisible — the
+      // domain then looked like it had no data at all.
+      const localReports = reports.filter((r) => sameDomain(r.domain, domain));
 
       const counts = emptyCategoryCounts();
 

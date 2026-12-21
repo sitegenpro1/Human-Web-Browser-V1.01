@@ -57,6 +57,25 @@ export function isBraveSearchHost(url: string): boolean {
 }
 
 /**
+ * The query a Brave Search URL was carrying, or null.
+ *
+ * Used by the unavailability screen so "Search with Google" runs the same query
+ * instead of dropping the user on a blank search box. Returns null for a URL
+ * that is not Brave Search at all, and for Brave Search URLs without `q`
+ * (the endpoint's front page), so the caller can fall back to the engine home.
+ */
+export function braveQueryFromUrl(url: string): string | null {
+  if (!isBraveSearchHost(url)) return null;
+  try {
+    const q = new URL(url).searchParams.get("q");
+    const trimmed = (q ?? "").trim();
+    return trimmed ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Returns the URL to load when a Brave Search navigation is missing the
  * `summary=0` parameter, or null when the URL needs no change.
  *
