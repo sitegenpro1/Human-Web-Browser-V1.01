@@ -270,15 +270,26 @@ async function cmdArtifacts() {
     return;
   }
   if (!outDir) {
-    for (const a of artifacts) console.log(`${a.name}\t${formatBytes(a.size)}\t${a.url}`);
+    for (const a of artifacts) {
+      const url = a.url || a.short_lived_download_url || a.download_url || "";
+      console.log(`${a.name}\t${formatBytes(a.size)}\t${url}`);
+    }
     return;
   }
 
   fs.mkdirSync(String(outDir), { recursive: true });
   for (const a of artifacts) {
-    const name = path.basename(String(a.name || a.url));
+    // The v3 payload names this `short_lived_download_url`; older responses used
+    // `url`. Reading only `url` silently produced "Failed to parse URL from
+    // undefined" on a successful build, so both are accepted.
+    const url = a.url || a.short_lived_download_url || a.download_url;
+    const name = path.basename(String(a.name || url));
     const target = path.join(String(outDir), name);
-    const res = await fetch(a.url);
+    if (!url) {
+      console.error(`no download URL for ${name}`);
+      continue;
+    }
+    const res = await fetch(url);
     if (!res.ok) {
       console.error(`download failed ${res.status}: ${name}`);
       continue;

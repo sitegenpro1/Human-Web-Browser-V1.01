@@ -82,6 +82,15 @@ workflows:
           cd "$EXPO_PROJECT_DIR"
           npx tsc -p tsconfig.json --noEmit
 
+      - name: AI-lock integrity
+        script: |
+          set -e
+          # Gates the AI-blocking region (lib/browserSearch / blockedDomains) against
+          # the recorded bounds. It runs locally as `pnpm run verify:ai-lock` but the
+          # typecheck step here calls tsc directly, so it was never gated in CI.
+          REPO_ROOT="${CM_BUILD_DIR:-$(git rev-parse --show-toplevel)}"
+          node "$REPO_ROOT/scripts/verify-ai-lock.js"
+
       - name: JavaScript tests
         script: |
           set -e
@@ -123,11 +132,28 @@ workflows:
             exit 1
           fi
           echo "--- Kotlin test results ---"
-          for f in "$EXPO_PROJECT_DIR"/modules/hwb-analytics/android/build/test-results/testDebugUnitTest/TEST-*.xml; do
-            [ -f "$f" ] || continue
-            grep -o '<testcase name="[^"]*"' "$f" | sed 's/<testcase name="/  case: /; s/"$//' || true
-            grep -o 'tests="[0-9]*"[^>]*failures="[0-9]*"[^>]*errors="[0-9]*"' "$f" | head -1 || true
+          # Codemagic keeps only the tail of a step log, so the per-case list has
+          # to be printed here. find (not a glob) because the results directory
+          # moves between AGP versions, and a missing directory previously printed
+          # nothing at all while the step still reported success.
+          RESULTS=$(find "$EXPO_PROJECT_DIR/modules/hwb-analytics/android/build/test-results" -name 'TEST-*.xml' 2>/dev/null || true)
+          if [ -z "$RESULTS" ]; then
+            echo "No JUnit XML produced: the test source set did not run."
+            tail -n 40 "$LOG"
+            exit 1
+          fi
+          TOTAL=0
+          for f in $RESULTS; do
+            sed -n 's/.*<testcase name="\([^"]*\)".*/  case: \1/p' "$f"
+            N=$(grep -o '<testcase ' "$f" | wc -l | tr -d ' ')
+            TOTAL=$((TOTAL + N))
           done
+          echo "testcases executed: $TOTAL"
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "Zero testcases: the task was NO-SOURCE, which is not a pass."
+            exit 1
+          fi
+          grep -h -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' $RESULTS | head -1 || true
           grep -E 'BUILD SUCCESSFUL|BUILD FAILED' "$LOG" | tail -1 || true
 
       - name: Set OTA update channel
