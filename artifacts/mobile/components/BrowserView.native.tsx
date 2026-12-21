@@ -3,7 +3,8 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import WebView, { WebViewNavigation } from "react-native-webview";
 
-import { isBenignNavigationAbort, shouldApplySource, withBraveSummaryOff } from "@/lib/navigationSource";
+import { isBenignNavigationAbort, isBraveSearchHost, shouldApplySource, withBraveSummaryOff } from "@/lib/navigationSource";
+import { BRAVE_SEARCH_AVAILABLE } from "@/lib/settingsSchema";
 
 export type BrowserViewHandle = {
   goBack: () => void;
@@ -30,6 +31,8 @@ type Props = {
   onCanGoBack?: (can: boolean) => void;
   onCanGoForward?: (can: boolean) => void;
   onNavigationRequest?: (url: string) => void;
+  /** A navigation to the withdrawn Brave Search endpoint was refused. */
+  onBraveBlocked?: () => void;
   onError?: (err: BrowserError) => void;
   onAiHideResult?: (success: boolean) => void;
   onTextSelection?: (text: string) => void;
@@ -1286,6 +1289,7 @@ export const BrowserView = forwardRef<BrowserViewHandle, Props>((props, ref) => 
     onCanGoBack,
     onCanGoForward,
     onNavigationRequest,
+    onBraveBlocked,
     onError,
     onAiHideResult,
   } = props;
@@ -1516,12 +1520,19 @@ function handleNavChange(state: WebViewNavigation) {
       }
     }
 
-    if (isBraveSearch(reqUrl)) {
-      // Brave only stays AI-free while summary=0 is on the URL; its own in-SERP
-      // links drop it (see withBraveSummaryOff). Corrected the same way udm=50
-      // is corrected on Google, and only when there is something to load the
-      // corrected URL into — otherwise the navigation is left alone rather than
-      // blocked.
+    if (isBraveSearchHost(reqUrl)) {
+      // Brave Search is withdrawn for this release: the endpoint answers this
+      // client with an HTTP 429 CAPTCHA, so the page would never render.
+      // Refuse the navigation and let the app explain. Every other brave.com
+      // host is ordinary browsing and is left alone.
+      if (!BRAVE_SEARCH_AVAILABLE) {
+        onBraveBlocked?.();
+        return false;
+      }
+      // Kept for the restoration. Brave only stays AI-free while summary=0 is
+      // on the URL; its own in-SERP links drop it (see withBraveSummaryOff).
+      // Corrected the same way udm=50 is corrected on Google, and only when
+      // there is something to load the corrected URL into.
       const braveUrl = withBraveSummaryOff(reqUrl);
       if (braveUrl && onNavigationRequest) {
         onNavigationRequest(braveUrl);

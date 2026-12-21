@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 
 import {
   isBenignNavigationAbort,
+  isBraveSearchHost,
   shouldApplySource,
   withBraveSummaryOff,
 } from "../navigationSource.ts";
@@ -149,6 +150,43 @@ check("other hosts are never rewritten", () => {
   for (const url of others) {
     assert.equal(withBraveSummaryOff(url), null, `should be untouched: ${url}`);
   }
+});
+
+// --- Brave Search endpoint interception -------------------------------------
+
+check("the Brave Search endpoint is recognised in every form", () => {
+  const blocked = [
+    "https://search.brave.com/search?q=weather",
+    "https://search.brave.com/search?q=weather&summary=0&source=web",
+    "http://search.brave.com/search?q=x",
+    "https://search.brave.com",
+    "https://search.brave.com/",
+    "https://search.brave.com/news?q=x",
+    "https://search.brave.com#top",
+  ];
+  for (const url of blocked) {
+    assert.equal(isBraveSearchHost(url), true, `should be refused: ${url}`);
+  }
+});
+
+check("brave.com and its other subdomains are ordinary browsing", () => {
+  const allowed = [
+    "https://brave.com/",
+    "https://brave.com/search?q=x",
+    "https://www.brave.com/",
+    "https://community.brave.com/t/topic",
+    "https://brave.com/blog/2026/01/",
+    "https://search.brave.com.example.com/search?q=x",
+    "https://notsearch.brave.com/",
+    "https://example.com/?u=https://search.brave.com/search?q=x",
+  ];
+  for (const url of allowed) {
+    assert.equal(isBraveSearchHost(url), false, `should load normally: ${url}`);
+  }
+});
+
+check("a query that merely mentions the host is not a navigation", () => {
+  assert.equal(isBraveSearchHost("https://search.brave.com 429 captcha"), false);
 });
 
 if (failures.length) {

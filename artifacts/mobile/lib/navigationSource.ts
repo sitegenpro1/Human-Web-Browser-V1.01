@@ -45,6 +45,18 @@ export function isBenignNavigationAbort(input: {
 }
 
 /**
+ * True for the Brave Search endpoint itself, and false for everything else.
+ *
+ * Only the `search.brave.com` host matches: `brave.com` and its other
+ * subdomains are ordinary websites and must keep loading normally. The app
+ * shows the unavailability notice for this host instead of loading it, because
+ * the endpoint answers this client with an HTTP 429 CAPTCHA.
+ */
+export function isBraveSearchHost(url: string): boolean {
+  return /^https?:\/\/search\.brave\.com(?:[/?#]|$)/i.test(url);
+}
+
+/**
  * Returns the URL to load when a Brave Search navigation is missing the
  * `summary=0` parameter, or null when the URL needs no change.
  *

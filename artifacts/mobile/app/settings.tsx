@@ -17,6 +17,7 @@ import { SearchEngine, ThemeMode, useApp } from "@/context/AppContext";
 import { useAnalytics } from "@/context/AnalyticsContext";
 import { useHistory } from "@/context/HistoryContext";
 import { policyDescription } from "@/lib/analytics";
+import { SEARCH_ENGINE_OPTIONS, isSearchEngineAvailable } from "@/lib/settingsSchema";
 import { useColors } from "@/hooks/useColors";
 
 export default function SettingsScreen() {
@@ -29,11 +30,10 @@ export default function SettingsScreen() {
   const [clearing, setClearing] = useState(false);
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
 
-  const engines: Array<{ value: SearchEngine; label: string }> = [
-    { value: "google_web", label: "Google Web Mode (udm=14)" },
-    { value: "duckduckgo", label: "DuckDuckGo" },
-    { value: "brave", label: "Brave Search" },
-  ];
+  // Brave Search is withdrawn for this release (lib/settingsSchema.ts explains
+  // why), so the picker is built from the engines that are actually available.
+  const engines: Array<{ value: SearchEngine; label: string }> =
+    SEARCH_ENGINE_OPTIONS.filter((option) => isSearchEngineAvailable(option.value));
 
   const themes: Array<{ value: ThemeMode; label: string }> = [
     { value: "system", label: "System" },

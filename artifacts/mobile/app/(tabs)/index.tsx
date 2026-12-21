@@ -40,16 +40,22 @@ import { useSafety } from "@/context/SafetyContext";
 import { useTabs } from "@/context/TabsContext";
 import { type SearchEngine, buildSearchUrl } from "@/lib/buildSearchUrl";
 import { isLikelyUrl, normalizeDomain } from "@/lib/normalizeDomain";
+import { isBraveSearchHost } from "@/lib/navigationSource";
+import { BRAVE_SEARCH_NOTICE, isSearchEngineAvailable } from "@/lib/settingsSchema";
 import { trackSearch } from "@/lib/analytics";
 import { useColors } from "@/hooks/useColors";
 
 // ─── Search engine definitions ───────────────────────────────────────────────
 
-const ENGINES: { value: SearchEngine; label: string }[] = [
+// Brave Search is withdrawn for this release (lib/settingsSchema.ts explains
+// why). The engine stays defined so restoring support is a single flag, but it
+// is not offered here, so it cannot be selected.
+const ENGINE_CHOICES: { value: SearchEngine; label: string }[] = [
   { value: "google_web", label: "Google Web Mode" },
   { value: "duckduckgo", label: "DuckDuckGo No-AI" },
   { value: "brave", label: "Brave Search" },
 ];
+const ENGINES = ENGINE_CHOICES.filter((e) => isSearchEngineAvailable(e.value));
 
 // ─── Search chips ─────────────────────────────────────────────────────────────
 
@@ -847,6 +853,9 @@ export default function BrowserScreen() {
   const { addEntry: addClipboardEntry } = useClipboard();
   const [popupToast, setPopupToast] = useState(false);
   const [downloadToast, setDownloadToast] = useState<string | null>(null);
+  // Brave Search is withdrawn; this drives the notice for the rare paths that
+  // can still produce a Brave URL (a stale engine selection or a direct link).
+  const [braveNotice, setBraveNotice] = useState(false);
 
   // ─ refs ─
   const browserRef = useRef<BrowserViewHandle>(null);
@@ -917,6 +926,15 @@ export default function BrowserScreen() {
     return () => clearTimeout(t);
   }, [downloadToast]);
 
+  // ─ Brave unavailability notice dismiss ─
+  // Longer than the other toasts because the message is a full sentence, and it
+  // is dismissible, so it never stands between the user and the page.
+  useEffect(() => {
+    if (!braveNotice) return;
+    const t = setTimeout(() => setBraveNotice(false), 8000);
+    return () => clearTimeout(t);
+  }, [braveNotice]);
+
   // ─ permission request dialog ─
   useEffect(() => {
     if (!pendingPermission) return;
@@ -964,12 +982,30 @@ export default function BrowserScreen() {
     (input: string) => {
       const trimmed = input.trim();
       if (!trimmed) return;
+
+      // A direct request for the Brave Search endpoint is refused here too, so
+      // it is covered from the home screen, the address bar and history — not
+      // only from links inside a page. brave.com itself is not matched.
+      const asUrl = /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed;
+      if (isBraveSearchHost(asUrl)) {
+        setBraveNotice(true);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        return;
+      }
+
       const chipObj = activeChip ? SEARCH_CHIPS.find((c) => c.id === activeChip) : null;
       const queryText = chipObj && !isLikelyUrl(trimmed) ? `${trimmed} ${chipObj.suffix}` : trimmed;
-      const url = buildSearchUrl(queryText, selectedEngine);
+      // Brave is withdrawn: a selection made before the update cannot survive
+      // normalization, but if one is ever seen the search still runs on an
+      // available engine and the notice explains why.
+      const engine: SearchEngine = isSearchEngineAvailable(selectedEngine)
+        ? selectedEngine
+        : "google_web";
+      if (engine !== selectedEngine) setBraveNotice(true);
+      const url = buildSearchUrl(queryText, engine);
       if (!url) return;
       // Analytics: engine name only. The query itself never leaves the device.
-      if (!isLikelyUrl(trimmed)) trackSearch(selectedEngine);
+      if (!isLikelyUrl(trimmed)) trackSearch(engine);
       if (/^https?:\/\/(?:[\w-]+\.)?bing\.com/i.test(url)) {
         setBingWarningUrl(url);
         return;
@@ -1028,6 +1064,12 @@ function handleUrlChange(url: string) {
 
 function handleNavigationRequest(url: string) {
     if (__DEV__) console.log('[NAV] handleNavigationRequest:', url);
+    if (isBraveSearchHost(url)) {
+      // The WebView refuses this itself (onBraveBlocked); this covers the web
+      // fallback and any other caller that hands a request over.
+      setBraveNotice(true);
+      return;
+    }
     if (/^https?:\/\/(?:[\w-]+\.)?bing\.com/i.test(url)) {
       setBingWarningUrl(url);
       return;
@@ -1079,6 +1121,11 @@ function handleNavigationRequest(url: string) {
     incrementPopupsBlocked();
     setPopupToast(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }
+
+  function handleBraveBlocked() {
+    setBraveNotice(true);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
   }
 
   function handleDownloadRequest(url: string, filename: string) {
@@ -1546,6 +1593,21 @@ function handleNavigationRequest(url: string) {
         </Pressable>
       )}
 
+      {/* ── Brave Search unavailable notice ── */}
+      {braveNotice && (
+        <Pressable
+          style={[styles.braveNotice, { backgroundColor: colors.card, borderColor: colors.warn + "60" }]}
+          onPress={() => setBraveNotice(false)}
+          accessibilityRole="alert"
+        >
+          <Feather name="info" size={13} color={colors.warn} style={styles.braveNoticeIcon} />
+          <Text style={[styles.braveNoticeText, { color: colors.foreground }]}>
+            {BRAVE_SEARCH_NOTICE}
+          </Text>
+          <Feather name="x" size={12} color={colors.mutedForeground} />
+        </Pressable>
+      )}
+
       {/* ── Find bar ── */}
       {showFindBar && (
         <FindBar
@@ -1625,6 +1687,7 @@ function handleNavigationRequest(url: string) {
             onCanGoBack={setCanGoBack}
             onCanGoForward={setCanGoForward}
             onNavigationRequest={handleNavigationRequest}
+            onBraveBlocked={handleBraveBlocked}
             onAiHideResult={handleAiHideResult}
             onTextSelection={handleTextSelection}
             onPullGesture={handlePullGesture}
@@ -1770,7 +1833,7 @@ function handleNavigationRequest(url: string) {
             <Text style={[styles.bingTitle, { color: colors.foreground }]}>AI Results Warning</Text>
             <Text style={[styles.bingBody, { color: colors.mutedForeground }]}>
               Bing contains AI-generated answers and overviews that this browser cannot fully block.{"\n\n"}
-              We recommend using DuckDuckGo, Brave, or Google Web Mode for AI-free results.
+              We recommend using DuckDuckGo or Google Web Mode for AI-free results.
             </Text>
             <View style={styles.bingActions}>
               <Pressable
@@ -2034,6 +2097,22 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   aiToastText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
+
+  // Brave unavailable notice: a full sentence, so it wraps to three lines
+  // instead of being clipped, and it is tap-to-dismiss.
+  braveNotice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  braveNoticeIcon: { marginTop: 1 },
+  braveNoticeText: { flex: 1, fontSize: 11, lineHeight: 16, fontFamily: "Inter_600SemiBold" },
 
   // WebView container
   webviewContainer: { flex: 1, backgroundColor: "#FFFFFF" },

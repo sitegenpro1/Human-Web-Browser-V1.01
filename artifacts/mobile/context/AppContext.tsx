@@ -144,7 +144,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateSettings = useCallback(async (partial: Partial<UserSettings>) => {
     setSettings((prev) => {
-      const next = { ...prev, ...partial };
+      // Normalized on write as well as on read, so a withdrawn engine can never
+      // reach storage no matter which control asks for it.
+      const next = normalizeSettings({ ...prev, ...partial });
       safeSet(KEYS.settings, next);
       return next;
     });

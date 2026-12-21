@@ -27,6 +27,8 @@ type Props = {
   onCanGoBack?: (can: boolean) => void;
   onCanGoForward?: (can: boolean) => void;
   onNavigationRequest?: (url: string) => void;
+  /** A navigation to the withdrawn Brave Search endpoint was refused. */
+  onBraveBlocked?: () => void;
   onError?: (err: BrowserError) => void;
   onAiHideResult?: (success: boolean) => void;
   onTextSelection?: (text: string) => void;

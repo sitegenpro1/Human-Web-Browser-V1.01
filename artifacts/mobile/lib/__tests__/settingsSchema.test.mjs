@@ -9,8 +9,13 @@
 import assert from "node:assert/strict";
 
 import {
+  AVAILABLE_SEARCH_ENGINES,
+  BRAVE_SEARCH_AVAILABLE,
+  BRAVE_SEARCH_NOTICE,
   DEFAULT_SETTINGS,
+  SEARCH_ENGINES,
   SETTINGS_KEYS,
+  isSearchEngineAvailable,
   normalizeSettings,
   obsoleteSettingKeys,
 } from "../settingsSchema.ts";
@@ -74,10 +79,64 @@ check("an unknown engine or theme falls back per field", () => {
     defaultSearchEngine: "google_web",
     theme: "light",
   });
+  // "brave" is a known engine but is withdrawn, so it migrates rather than
+  // surviving; the theme is still read normally.
   assert.deepEqual(normalizeSettings({ defaultSearchEngine: "brave", theme: "purple" }), {
-    defaultSearchEngine: "brave",
+    defaultSearchEngine: "google_web",
     theme: "dark",
   });
+});
+
+// --- Brave Search withdrawal -----------------------------------------------
+
+check("an install with Brave selected is migrated to the default engine", () => {
+  assert.deepEqual(normalizeSettings({ defaultSearchEngine: "brave", theme: "light" }), {
+    defaultSearchEngine: "google_web",
+    theme: "light",
+  });
+});
+
+check("the migration keeps every other key untouched", () => {
+  const settings = normalizeSettings({
+    defaultSearchEngine: "brave",
+    theme: "system",
+    strictMode: true,
+  });
+  assert.deepEqual(settings, { defaultSearchEngine: "google_web", theme: "system" });
+});
+
+check("a Brave backup import is migrated on the same path", () => {
+  const backup = { version: 1, settings: { defaultSearchEngine: "brave", theme: "dark" } };
+  assert.deepEqual(normalizeSettings(backup.settings), {
+    defaultSearchEngine: "google_web",
+    theme: "dark",
+  });
+});
+
+check("the picker does not offer a withdrawn engine", () => {
+  assert.deepEqual(AVAILABLE_SEARCH_ENGINES, ["google_web", "duckduckgo"]);
+  assert.equal(AVAILABLE_SEARCH_ENGINES.includes("brave"), BRAVE_SEARCH_AVAILABLE);
+});
+
+check("only the withdrawn engine reports itself unavailable", () => {
+  assert.equal(isSearchEngineAvailable("brave"), BRAVE_SEARCH_AVAILABLE);
+  for (const engine of ["google_web", "duckduckgo"]) {
+    assert.equal(isSearchEngineAvailable(engine), true, engine);
+  }
+});
+
+check("Brave is preserved, not deleted: the vocabulary still knows it", () => {
+  // Restoring support is the flag flipping back, so the persisted engine list
+  // has to keep understanding "brave" or old installs would be unreadable.
+  assert.equal(SEARCH_ENGINES.includes("brave"), true);
+});
+
+check("the notice is the agreed wording", () => {
+  assert.equal(
+    BRAVE_SEARCH_NOTICE,
+    "Brave Search is temporarily unavailable due to a compatibility issue. " +
+      "Please use Google or DuckDuckGo while we work on restoring support."
+  );
 });
 
 check("an empty object yields the defaults", () => {
@@ -90,8 +149,8 @@ check("a fresh settings object has exactly the live keys", () => {
   assert.deepEqual(Object.keys(DEFAULT_SETTINGS).sort(), [...SETTINGS_KEYS].sort());
 });
 
-check("every search engine and theme round-trips", () => {
-  for (const engine of ["google_web", "duckduckgo", "brave"]) {
+check("every available search engine and theme round-trips", () => {
+  for (const engine of AVAILABLE_SEARCH_ENGINES) {
     for (const theme of ["dark", "light", "system"]) {
       assert.deepEqual(normalizeSettings({ defaultSearchEngine: engine, theme }), {
         defaultSearchEngine: engine,
