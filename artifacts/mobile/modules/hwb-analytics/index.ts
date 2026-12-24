@@ -9,17 +9,22 @@ import { Platform } from "react-native";
  * is unavailable (web build, missing google-services.json at build time), this
  * resolves to null and every caller degrades to a no-op. Analytics must never be
  * a reason the app fails to start.
+ *
+ * There is no native startup hook and no native consent store: collection starts
+ * disabled, and only the JS policy (lib/analytics.ts) turns it on after reading
+ * the stored decision. See the module's AndroidManifest.xml for why.
  */
 export type AnalyticsParams = Record<string, string | number | boolean>;
 
 declare class HwbAnalyticsNative extends NativeModule {
   isAvailable(): boolean;
   /**
-   * Persists the decision ("granted" | "denied" | null) and resolved region for
-   * the next process start, where StartupPolicy applies it before Firebase
-   * initialises. Without this, first_open would be resolved too late.
+   * True when this installation has never logged `hwb_first_install` and is a
+   * genuine first install. False for every upgraded install.
    */
-  recordDecision(decision: string | null, region: string | null): boolean;
+  shouldRecordFirstInstall(): boolean;
+  /** Marks the install event as sent, so it is logged at most once. */
+  markInstallRecorded(): boolean;
   setEnabled(enabled: boolean): boolean;
   logEvent(name: string, params: AnalyticsParams): boolean;
 }

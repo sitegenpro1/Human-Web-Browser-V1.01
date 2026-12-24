@@ -33,6 +33,9 @@ object AnalyticsPolicy {
     "hwb_link_transfer" to setOf("direction", "result", "size_bucket", "mime_group"),
     "feature_used" to setOf("feature"),
     "error_shown" to setOf("area", "kind"),
+    // The app's own install event. first_open is reserved and stays absent: it
+    // may only be written by Firebase, inside an enabled first session.
+    "hwb_first_install" to emptySet(),
   )
 
   /** parameter name -> allowed values, when the value must be one of a fixed set */

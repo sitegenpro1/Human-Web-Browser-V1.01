@@ -167,6 +167,7 @@ class AnalyticsPolicyTest {
       ),
       "feature_used" to mapOf<String, Any?>("feature" to "downloads"),
       "error_shown" to mapOf<String, Any?>("area" to "startup", "kind" to "storage"),
+      "hwb_first_install" to emptyMap<String, Any?>(),
     )
     for ((name, params) in events) {
       val result = AnalyticsPolicy.sanitize(name, params)
@@ -185,5 +186,15 @@ class AnalyticsPolicyTest {
     for (name in listOf("first_open", "first_visit", "session_start", "app_exception")) {
       assertNull("$name is reserved and must be rejected", AnalyticsPolicy.sanitize(name, mapOf()))
     }
+  }
+
+  @Test
+  fun `the install event is allowed and carries nothing`() {
+    // hwb_first_install replaces the impossible first_open. It must be accepted,
+    // and it must never grow a parameter that could identify a device.
+    val result = clean("hwb_first_install", "device_id" to "abc", "install_time" to "123")
+    assertNotNull(result)
+    assertEquals("hwb_first_install", result!!.name)
+    assertEquals(emptyMap<String, Any>(), result.params)
   }
 }

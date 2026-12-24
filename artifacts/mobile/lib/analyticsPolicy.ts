@@ -17,6 +17,8 @@ export const EVENT_PARAMS: Record<string, readonly string[]> = {
   hwb_link_transfer: ["direction", "result", "size_bucket", "mime_group"],
   feature_used: ["feature"],
   error_shown: ["area", "kind"],
+  // The app's own install event. first_open is reserved and stays absent.
+  hwb_first_install: [],
 };
 
 /** Parameter -> allowed values. Mirrors AnalyticsPolicy.ENUMS. */

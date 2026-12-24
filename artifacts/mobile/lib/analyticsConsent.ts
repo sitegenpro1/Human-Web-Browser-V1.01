@@ -80,7 +80,8 @@ export type PolicyReason =
   | "denied"       // user explicitly refused
   | "default_on"   // no decision, region does not require prior consent
   | "opt_in_region" // no decision, region requires prior consent
-  | "unknown_region"; // no decision, region unknown -> treated as requiring consent
+  | "unknown_region" // no decision, region unknown -> treated as requiring consent
+  | "storage_unavailable"; // stored decision could not be read -> treated as OFF
 
 export type AnalyticsPolicyState = {
   /** Collection may run. */
@@ -96,8 +97,9 @@ export type AnalyticsPolicyState = {
  * placeholder like "ZZ", a region we do not know) is treated as UNKNOWN and
  * requires consent. "Two letters" is not the same as "a real region".
  *
- * Mirrors KNOWN_REGIONS in StartupPolicy.kt; lib/__tests__/startupPolicy.test.mjs
- * fails if the two lists diverge.
+ * Single source of truth: this list is only read on the JS side. The native
+ * startup hook that used to mirror it is gone (see the module manifest), so
+ * there is no second copy to drift.
  */
 export const KNOWN_REGIONS: ReadonlySet<string> = new Set([
   "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU",
@@ -153,6 +155,65 @@ export function resolvePolicy(
   return { enabled: true, requiresOptIn: false, reason: "default_on", region: key };
 }
 
+/**
+ * The policy when the stored decision could not be read.
+ *
+ * A failed read is not "no decision": the stored value might be an explicit
+ * opt-out, and an opt-out must never be replaced by a default. Collection stays
+ * off until the decision can actually be read, and no consent notice is shown —
+ * the user has not been asked anything, and the region default is irrelevant
+ * while we cannot tell what they chose.
+ */
+export function policyWhenDecisionUnreadable(region: string | null): AnalyticsPolicyState {
+  return {
+    enabled: false,
+    requiresOptIn: false,
+    reason: "storage_unavailable",
+    region: region ? region.toUpperCase() : null,
+  };
+}
+
+export type StartupAction = "enable" | "disable" | "none";
+
+export type StartupPlan = {
+  /** The decision that was actually readable, or null. */
+  decision: ConsentDecision | null;
+  /** The effective policy. */
+  state: AnalyticsPolicyState;
+  /** The only SDK call the startup path may make. */
+  action: StartupAction;
+};
+
+/**
+ * The whole startup decision, pure: what was read, and what to do about it.
+ *
+ * `read` is deliberately structural so this module stays free of AsyncStorage:
+ *   - "missing": nothing stored -> the region default decides.
+ *   - "ok":      a stored decision -> it always wins.
+ *   - "error":   could not read it -> OFF, whatever the region says, because the
+ *                unreadable value might be an explicit opt-out.
+ *
+ * "none" means leave the SDK alone: it already starts disabled, and re-pushing a
+ * region-based off would purge queued data and churn the app instance id on
+ * every launch.
+ */
+export function planStartup(
+  read: { status: "ok" | "missing" | "error"; value: unknown },
+  region: string | null
+): StartupPlan {
+  const raw = read.value;
+  const decision: ConsentDecision | null = raw === "granted" || raw === "denied" ? raw : null;
+
+  if (read.status === "error") {
+    return { decision, state: policyWhenDecisionUnreadable(region), action: "disable" };
+  }
+
+  const state = resolvePolicy(decision, region);
+  if (decision === "denied") return { decision, state, action: "disable" };
+  if (state.enabled) return { decision, state, action: "enable" };
+  return { decision, state, action: "none" };
+}
+
 /** Human-readable one-liner for the Settings row. */
 export function policyDescription(state: AnalyticsPolicyState): string {
   switch (state.reason) {
@@ -165,5 +226,7 @@ export function policyDescription(state: AnalyticsPolicyState): string {
     case "opt_in_region":
     case "unknown_region":
       return "Off until you allow it. Your region requires consent before collecting.";
+    case "storage_unavailable":
+      return "Off. Your saved choice could not be read.";
   }
 }

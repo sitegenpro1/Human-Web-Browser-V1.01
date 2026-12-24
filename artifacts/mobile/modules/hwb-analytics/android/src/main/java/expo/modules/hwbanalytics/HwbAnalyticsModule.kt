@@ -1,6 +1,7 @@
 package expo.modules.hwbanalytics
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Bundle
 import com.google.firebase.analytics.FirebaseAnalytics
 import expo.modules.kotlin.modules.Module
@@ -9,17 +10,18 @@ import expo.modules.kotlin.modules.ModuleDefinition
 /**
  * Minimal Firebase Analytics bridge.
  *
- * The consent policy is applied twice, on purpose:
+ * Collection is OFF at process start: the module manifest sets
+ * `firebase_analytics_collection_enabled` to false. The JavaScript policy is the
+ * only thing that can turn it on, and only after it has read the user's stored
+ * decision and region. There is deliberately no native startup hook — a
+ * ContentProvider cannot run user code before Firebase without creating the SDK
+ * itself, and the call that creates the SDK is also the call that starts the
+ * first session.
  *
- *   1. AnalyticsStartupProvider -> StartupPolicy.apply(), before Firebase
- *      initialises, so the very first session is created in the correct state
- *      and `first_open` is either recorded (policy allows) or never created
- *      (consent region / unknown region / opted out).
- *
- *   2. This module -> recordDecision() + setEnabled(), for decisions the user
- *      makes at runtime. recordDecision() persists the decision and region where
- *      the startup provider reads them on the next launch; setEnabled() applies
- *      it to the live SDK immediately.
+ * Consequence: Firebase's reserved `first_open` is never recorded, and it is not
+ * faked. `hwb_first_install` is the app's own event, logged once, only after
+ * collection has been legitimately enabled, and only for a genuine fresh install
+ * (see [InstallState]).
  *
  * Every failure path is swallowed: analytics is never allowed to crash or block
  * the app, and a missing google-services.json simply means the SDK is
@@ -36,12 +38,31 @@ class HwbAnalyticsModule : Module() {
     }
   }
 
-  private fun prefs(): android.content.SharedPreferences? {
+  /** Our own store for install bookkeeping. Never a Firebase-internal file. */
+  private fun installPrefs(): SharedPreferences? {
     return try {
       val context: Context = appContext.reactContext ?: return null
-      context.getSharedPreferences(StartupPolicy.PREFS_NAME, Context.MODE_PRIVATE)
+      context.getSharedPreferences(InstallState.PREFS_NAME, Context.MODE_PRIVATE)
     } catch (e: Throwable) {
       null
+    }
+  }
+
+  /**
+   * Asks PackageManager whether this is a first installation. Evaluated once and
+   * cached, so a later update cannot turn an old install into a "new" one and a
+   * fresh install cannot be lost by updating before consent.
+   *
+   * Any failure is "not fresh": losing an install event is recoverable,
+   * inventing one is not.
+   */
+  private fun detectedFresh(): Boolean {
+    return try {
+      val context: Context = appContext.reactContext ?: return false
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      InstallState.isFresh(info.firstInstallTime, info.lastUpdateTime)
+    } catch (e: Throwable) {
+      false
     }
   }
 
@@ -53,26 +74,36 @@ class HwbAnalyticsModule : Module() {
     }
 
     /**
-     * Persists the user's explicit decision and the resolved region so the
-     * startup provider can honour them before Firebase's next first session.
-     * `null` clears both (no decision).
+     * True when this installation has never logged `hwb_first_install` and is a
+     * genuine first install. False for every upgraded install, including every
+     * Build 6 user.
      */
-    Function("recordDecision") { decision: String?, region: String? ->
-      val store = prefs() ?: return@Function false
+    Function("shouldRecordFirstInstall") {
+      val store = installPrefs() ?: return@Function false
       try {
-        store.edit().apply {
-          if (decision == "granted" || decision == "denied") {
-            putString(StartupPolicy.KEY_DECISION, decision)
-          } else {
-            remove(StartupPolicy.KEY_DECISION)
-          }
-          if (region != null && region.length == 2) {
-            putString(StartupPolicy.KEY_REGION, region.uppercase())
-          } else {
-            remove(StartupPolicy.KEY_REGION)
-          }
-        }.apply()
-        true
+        val fresh = if (store.contains(InstallState.KEY_FRESH)) {
+          store.getBoolean(InstallState.KEY_FRESH, false)
+        } else {
+          val detected = detectedFresh()
+          store.edit().putBoolean(InstallState.KEY_FRESH, detected).commit()
+          detected
+        }
+        val recorded = store.getBoolean(InstallState.KEY_RECORDED, false)
+        InstallState.shouldRecord(fresh, recorded)
+      } catch (e: Throwable) {
+        false
+      }
+    }
+
+    /**
+     * Marks the install event as sent. `commit()`, not `apply()`: if the process
+     * dies right after logging, the marker must still be on disk or the event
+     * would be counted twice.
+     */
+    Function("markInstallRecorded") {
+      val store = installPrefs() ?: return@Function false
+      try {
+        store.edit().putBoolean(InstallState.KEY_RECORDED, true).commit()
       } catch (e: Throwable) {
         false
       }

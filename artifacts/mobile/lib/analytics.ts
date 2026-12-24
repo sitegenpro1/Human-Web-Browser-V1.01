@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 
 import native from "@/modules/hwb-analytics";
 import {
+  planStartup,
   policyDescription,
   readRegion,
   resolvePolicy,
@@ -9,7 +10,7 @@ import {
   type ConsentDecision,
 } from "./analyticsConsent";
 import { mimeGroup, sanitizeEvent, sizeBucket } from "./analyticsPolicy";
-import { safeGet, safeSet } from "./safeStorage";
+import { safeGet, safeGetChecked, safeSet } from "./safeStorage";
 
 /**
  * Product analytics, on by default where permitted.
@@ -19,15 +20,22 @@ import { safeGet, safeSet } from "./safeStorage";
  *   - No decision + region requires consent / unknown -> OFF, non-blocking notice
  *   - "denied"  -> OFF, permanently, until the user turns it back on
  *   - "granted" -> ON
+ *   - decision unreadable (storage failure) -> OFF until it can be read
  *
- * The native SDK ships with collection enabled (firebase_analytics_collection_enabled
- * = true in the module manifest) so Firebase can record its automatic events,
- * `first_open` included, in the very first session. That is only safe because
- * AnalyticsStartupProvider (modules/hwb-analytics) runs before Firebase's own
- * provider and disables collection for a consent region, an unknown region, or a
- * user who opted out — so those users' first session starts disabled and nothing
- * is recorded. This module then keeps the live SDK in step with the policy and
- * persists the decision and region for the next process start.
+ * Firebase starts DISABLED (firebase_analytics_collection_enabled=false in the
+ * module manifest) and nothing here runs before this policy has resolved, so a
+ * consent-required region cannot collect before consent and a stored opt-out
+ * cannot be overridden. An older build stored the decision in AsyncStorage only,
+ * which is exactly where this reads it from — those values are kept, not
+ * migrated or rewritten.
+ *
+ * Consequence, accepted deliberately: Firebase's reserved `first_open` is never
+ * recorded. It is written only inside the first session, and that session now
+ * always starts disabled; enabling later cannot recreate it. It is never faked.
+ * `hwb_first_install` is logged instead, once, only after collection has been
+ * legitimately enabled, and only for a genuine fresh install — the native side
+ * compares firstInstallTime with lastUpdateTime, so an upgrade from an older
+ * build is never counted as a new install.
  *
  * What is never sent: URLs, search terms, AI prompts or responses, page content,
  * messages, file names, file paths, IP addresses, credentials, or anything typed
@@ -40,6 +48,7 @@ import { safeGet, safeSet } from "./safeStorage";
 
 const CONSENT_KEY = "hwb_analytics_consent_v1";
 const NOTICE_DISMISSED_KEY = "hwb_analytics_notice_dismissed_v1";
+const FIRST_INSTALL_EVENT = "hwb_first_install";
 
 export type { ConsentDecision } from "./analyticsConsent";
 export { policyDescription, type AnalyticsPolicyState } from "./analyticsConsent";
@@ -82,26 +91,38 @@ export function shouldShowNotice(): boolean {
   return ready && state.requiresOptIn && decision === null && !noticeDismissed;
 }
 
-/**
- * Persists the decision and region for the native startup provider, which reads
- * them before Firebase's first session (see modules/hwb-analytics StartupPolicy).
- * Guarded: runtime 1.0.0(6) has no such method and must keep working.
- */
-function recordNativePolicy(decisionValue: ConsentDecision | null, region: string | null): void {
+/** Applies a decision to the native SDK. Never throws; true only on success. */
+function applyToSdk(enabled: boolean): boolean {
   try {
-    const mod = native as unknown as {
-      recordDecision?: (d: string | null, r: string | null) => boolean;
-    } | null;
-    mod?.recordDecision?.(decisionValue, region);
+    return native?.setEnabled(enabled) === true;
   } catch {
-    /* analytics is optional; it must never affect app behaviour */
+    return false;
   }
 }
 
-/** Applies a decision to the native SDK. Never throws. */
-function applyToSdk(enabled: boolean): void {
+/**
+ * Logs the app's install event at most once per installation, and only when the
+ * SDK was just enabled successfully.
+ *
+ * `first_open` is reserved: only Firebase may write it, inside a first session
+ * that here always starts disabled, so it is never faked. This is a separate,
+ * explicitly named event. The native side owns both the "is this really a new
+ * install?" answer and the once-only marker, so a JS bug cannot double-count and
+ * an upgrade cannot be mistaken for a fresh install.
+ */
+function maybeRecordFirstInstall(): void {
   try {
-    native?.setEnabled(enabled);
+    const mod = native;
+    if (!mod) return;
+    if (mod.shouldRecordFirstInstall?.() !== true) return;
+
+    const clean = sanitizeEvent(FIRST_INSTALL_EVENT);
+    if (!clean) return;
+
+    // Mark it only once the SDK has actually accepted the event, so a failed
+    // call is retried on the next launch instead of being lost.
+    if (mod.logEvent(clean.name, clean.params) !== true) return;
+    mod.markInstallRecorded?.();
   } catch {
     /* analytics is optional; it must never affect app behaviour */
   }
@@ -114,32 +135,27 @@ function applyToSdk(enabled: boolean): void {
 export async function initAnalytics(): Promise<AnalyticsPolicyState> {
   if (initialized) return state;
 
-  const stored = await safeGet<ConsentDecision | null>(CONSENT_KEY, null);
-  decision = stored === "granted" || stored === "denied" ? stored : null;
+  // A failed read is NOT "no decision": the stored value might be an explicit
+  // opt-out, and an opt-out must never be replaced by a region default. This is
+  // also where a decision made by an older build is read from — the same key,
+  // in place, untouched.
+  const stored = await safeGetChecked<ConsentDecision>(CONSENT_KEY);
   noticeDismissed = (await safeGet<boolean>(NOTICE_DISMISSED_KEY, false)) === true;
 
   const { region } = readRegion();
-  state = resolvePolicy(decision, region);
+  const plan = planStartup(stored, region);
+  decision = plan.decision;
+  state = plan.state;
 
-  // Keep the native store in step for the next process start. This is what lets
-  // the startup provider resolve first_open correctly, and what bridges a
-  // decision made on an older build (stored in AsyncStorage only) into it.
-  recordNativePolicy(decision, region);
-
-  // setAnalyticsCollectionEnabled persists across launches, so the startup
-  // provider has already applied this policy to the live SDK. Only an explicit
-  // user decision is pushed here, and only in the direction that is safe to
-  // repeat:
-  //   - granted -> enable (idempotent; never purges queued data)
-  //   - denied  -> disable, which is the user's instruction to discard queued
-  //                data, so repeating it on every launch is harmless
-  // A region-based "off" is never re-pushed: it would purge queued data and
-  // churn the app instance id on every single launch for no benefit.
-  if (decision === "denied") {
+  // Collection starts disabled. The plan can only enable (after the policy
+  // resolved in favour), disable (opt-out, or an unreadable decision — fail
+  // closed), or leave the SDK alone.
+  if (plan.action === "disable") {
     applyToSdk(false);
-  } else if (state.enabled) {
-    applyToSdk(true);
+  } else if (plan.action === "enable" && applyToSdk(true)) {
+    maybeRecordFirstInstall();
   }
+
   ready = true;
   initialized = true;
   return state;
@@ -150,8 +166,11 @@ export async function setDecision(next: ConsentDecision): Promise<AnalyticsPolic
   decision = next;
   await safeSet(CONSENT_KEY, next);
   state = resolvePolicy(next, state.region);
-  recordNativePolicy(next, state.region);
-  applyToSdk(state.enabled);
+  if (state.enabled) {
+    if (applyToSdk(true)) maybeRecordFirstInstall();
+  } else {
+    applyToSdk(false);
+  }
   ready = true;
   initialized = true;
   return state;
